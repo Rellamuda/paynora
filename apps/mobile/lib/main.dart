@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'screens/home_screen.dart';
@@ -13,23 +14,100 @@ void main() {
   runApp(const ProviderScope(child: PayNoraApp()));
 }
 
-class PayNoraApp extends StatelessWidget {
+class PayNoraApp extends StatefulWidget {
   const PayNoraApp({super.key});
 
   @override
+  State<PayNoraApp> createState() => _PayNoraAppState();
+}
+
+class _PayNoraAppState extends State<PayNoraApp> with WidgetsBindingObserver {
+  // OPay-style security auto-logout with a comfortable 3-minute inactivity window
+  static const Duration _inactivityTimeout = Duration(minutes: 3);
+
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final ApiService _api = ApiService();
+  Timer? _inactivityTimer;
+  DateTime? _pausedAt;
+  bool _lockingSession = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _resetInactivityTimer();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _inactivityTimer?.cancel();
+    super.dispose();
+  }
+
+  void _resetInactivityTimer() {
+    _inactivityTimer?.cancel();
+    _inactivityTimer = Timer(_inactivityTimeout, _handleSessionTimeout);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _pausedAt = DateTime.now();
+      _inactivityTimer?.cancel();
+    } else if (state == AppLifecycleState.resumed) {
+      final pausedAt = _pausedAt;
+      _pausedAt = null;
+      if (pausedAt != null && DateTime.now().difference(pausedAt) >= _inactivityTimeout) {
+        _handleSessionTimeout();
+      } else {
+        _resetInactivityTimer();
+      }
+    }
+  }
+
+  Future<void> _handleSessionTimeout() async {
+    if (_lockingSession) return;
+    _lockingSession = true;
+    try {
+      final token = await _api.getAuthToken();
+      if (token == null || token.isEmpty) {
+        // Already on LoginScreen — nothing to lock
+        return;
+      }
+      await _api.logout();
+      _navigatorKey.currentState?.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen(sessionTimedOut: true)),
+        (route) => false,
+      );
+    } catch (_) {
+      // Ignore errors during background lock check
+    } finally {
+      _lockingSession = false;
+      _resetInactivityTimer();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: ThemeNotifier.instance,
-      builder: (context, themeMode, _) {
-        return MaterialApp(
-          title: 'SendMoni',
-          debugShowCheckedModeBanner: false,
-          theme: PayNoraThemes.lightTheme,
-          darkTheme: PayNoraThemes.darkTheme,
-          themeMode: themeMode,
-          home: const AuthGate(),
-        );
-      },
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _resetInactivityTimer(),
+      onPointerMove: (_) => _resetInactivityTimer(),
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: ThemeNotifier.instance,
+        builder: (context, themeMode, _) {
+          return MaterialApp(
+            navigatorKey: _navigatorKey,
+            title: 'SendMoni',
+            debugShowCheckedModeBanner: false,
+            theme: PayNoraThemes.lightTheme,
+            darkTheme: PayNoraThemes.darkTheme,
+            themeMode: themeMode,
+            home: const AuthGate(),
+          );
+        },
+      ),
     );
   }
 }

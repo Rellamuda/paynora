@@ -6,7 +6,8 @@ import '../main.dart';
 
 class LoginScreen extends StatefulWidget {
   final bool initialIsSignUp;
-  const LoginScreen({super.key, this.initialIsSignUp = false});
+  final bool sessionTimedOut;
+  const LoginScreen({super.key, this.initialIsSignUp = false, this.sessionTimedOut = false});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -97,6 +98,9 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     _isSignUp = widget.initialIsSignUp;
     _selectedCountry = _countries.first;
+    if (widget.sessionTimedOut) {
+      _errorMessage = 'Session locked after 3 minutes of inactivity for your security. Please sign in to continue.';
+    }
     _loadSavedCredentials();
   }
 
