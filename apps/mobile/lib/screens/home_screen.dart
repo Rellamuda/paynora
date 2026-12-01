@@ -65,14 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
         statusCode = (e as dynamic).response?.statusCode as int?;
       } catch (_) {}
 
-      if (statusCode == 401 && !retriedAfterRefresh) {
-        final creds = await _api.getSavedCredentials();
-        if ((creds['email'] ?? '').isNotEmpty && (creds['password'] ?? '').isNotEmpty) {
-          try {
-            await _api.login(creds['email']!, creds['password']!);
-            return _loadDashboard(retriedAfterRefresh: true);
-          } catch (_) {}
-        }
+      if (statusCode == 401) {
         await _api.logout();
         if (mounted) {
           Navigator.of(context).pushAndRemoveUntil(

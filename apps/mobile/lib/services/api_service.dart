@@ -23,17 +23,19 @@ class ApiService {
 
   Future<void> logout() async {
     await _storage.delete(key: 'jwt_token');
+    await _storage.delete(key: 'saved_login_password');
   }
 
   Future<void> saveCredentials(String email, String password) async {
+    // Banking security: persist ONLY the user's email for convenience; never store passwords on device.
     await _storage.write(key: 'saved_login_email', value: email);
-    await _storage.write(key: 'saved_login_password', value: password);
+    await _storage.delete(key: 'saved_login_password');
   }
 
   Future<Map<String, String>> getSavedCredentials() async {
     final email = await _storage.read(key: 'saved_login_email') ?? '';
-    final password = await _storage.read(key: 'saved_login_password') ?? '';
-    return {'email': email, 'password': password};
+    await _storage.delete(key: 'saved_login_password');
+    return {'email': email, 'password': ''};
   }
 
   Future<void> clearSavedCredentials() async {

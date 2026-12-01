@@ -111,9 +111,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if ((creds['email'] ?? '').isNotEmpty) {
         _loginEmailCtrl.text = creds['email']!;
       }
-      if ((creds['password'] ?? '').isNotEmpty) {
-        _loginPassCtrl.text = creds['password']!;
-      }
+      _loginPassCtrl.clear();
     } catch (_) {}
   }
 
