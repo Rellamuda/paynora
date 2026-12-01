@@ -22,48 +22,46 @@ class PayNoraApp extends StatefulWidget {
 }
 
 class _PayNoraAppState extends State<PayNoraApp> with WidgetsBindingObserver {
-  // OPay-style security auto-logout with a comfortable 3-minute inactivity window
-  static const Duration _inactivityTimeout = Duration(minutes: 3);
+  // Banking-grade security: auto-logout after 2 minutes of inactivity or backgrounding
+  static const Duration _inactivityTimeout = Duration(minutes: 2);
 
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final ApiService _api = ApiService();
-  Timer? _inactivityTimer;
-  DateTime? _pausedAt;
+  Timer? _watchdogTimer;
+  DateTime _lastActivity = DateTime.now();
   bool _lockingSession = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _resetInactivityTimer();
+    _lastActivity = DateTime.now();
+    // Periodic 5-second watchdog is resilient against Android timer throttling
+    _watchdogTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkInactivity());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _inactivityTimer?.cancel();
+    _watchdogTimer?.cancel();
     super.dispose();
   }
 
-  void _resetInactivityTimer() {
-    _inactivityTimer?.cancel();
-    _inactivityTimer = Timer(_inactivityTimeout, _handleSessionTimeout);
+  void _recordActivity() {
+    _lastActivity = DateTime.now();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
-      _pausedAt = DateTime.now();
-      _inactivityTimer?.cancel();
-    } else if (state == AppLifecycleState.resumed) {
-      final pausedAt = _pausedAt;
-      _pausedAt = null;
-      if (pausedAt != null && DateTime.now().difference(pausedAt) >= _inactivityTimeout) {
-        _handleSessionTimeout();
-      } else {
-        _resetInactivityTimer();
-      }
+    if (state == AppLifecycleState.resumed) {
+      _checkInactivity();
     }
+  }
+
+  Future<void> _checkInactivity() async {
+    if (_lockingSession) return;
+    if (DateTime.now().difference(_lastActivity) < _inactivityTimeout) return;
+    await _handleSessionTimeout();
   }
 
   Future<void> _handleSessionTimeout() async {
@@ -83,31 +81,35 @@ class _PayNoraAppState extends State<PayNoraApp> with WidgetsBindingObserver {
     } catch (_) {
       // Ignore errors during background lock check
     } finally {
+      _lastActivity = DateTime.now();
       _lockingSession = false;
-      _resetInactivityTimer();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _resetInactivityTimer(),
-      onPointerMove: (_) => _resetInactivityTimer(),
-      child: ValueListenableBuilder<ThemeMode>(
-        valueListenable: ThemeNotifier.instance,
-        builder: (context, themeMode, _) {
-          return MaterialApp(
-            navigatorKey: _navigatorKey,
-            title: 'SendMoni',
-            debugShowCheckedModeBanner: false,
-            theme: PayNoraThemes.lightTheme,
-            darkTheme: PayNoraThemes.darkTheme,
-            themeMode: themeMode,
-            home: const AuthGate(),
-          );
-        },
-      ),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeNotifier.instance,
+      builder: (context, themeMode, _) {
+        return MaterialApp(
+          navigatorKey: _navigatorKey,
+          title: 'SendMoni',
+          debugShowCheckedModeBanner: false,
+          theme: PayNoraThemes.lightTheme,
+          darkTheme: PayNoraThemes.darkTheme,
+          themeMode: themeMode,
+          builder: (context, child) {
+            return Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _recordActivity(),
+              onPointerMove: (_) => _recordActivity(),
+              onPointerUp: (_) => _recordActivity(),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: const AuthGate(),
+        );
+      },
     );
   }
 }
@@ -121,90 +123,35 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   final ApiService _api = ApiService();
-  bool _checking = true;
-  bool _loggedIn = false;
+  bool _ready = false;
 
   @override
   void initState() {
     super.initState();
-    _checkAuth();
+    _forceFreshAuthOnLaunch();
   }
 
-  Future<void> _checkAuth() async {
-    final token = await _api.getAuthToken();
-    if (token == null || token.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _loggedIn = false;
-          _checking = false;
-        });
-      }
-      return;
-    }
-
-    // Verify stored token is still valid on the server (avoid showing blank 0.00 on 401)
+  Future<void> _forceFreshAuthOnLaunch() async {
+    // Banking security: every cold relaunch always clears active session token and opens Auth screen
+    // (saved credentials stay encrypted in FlutterSecureStorage for quick sign-in).
     try {
-      await _api.getUserProfile();
-      if (mounted) {
-        setState(() {
-          _loggedIn = true;
-          _checking = false;
-        });
-      }
-      return;
-    } catch (e) {
-      int? statusCode;
-      try {
-        statusCode = (e as dynamic).response?.statusCode as int?;
-      } catch (_) {}
-
-      if (statusCode == 401) {
-        // Silently refresh session using saved credentials if available
-        final creds = await _api.getSavedCredentials();
-        final savedEmail = creds['email'] ?? '';
-        final savedPass = creds['password'] ?? '';
-        if (savedEmail.isNotEmpty && savedPass.isNotEmpty) {
-          try {
-            await _api.login(savedEmail, savedPass);
-            if (mounted) {
-              setState(() {
-                _loggedIn = true;
-                _checking = false;
-              });
-            }
-            return;
-          } catch (_) {}
-        }
-        await _api.logout();
-        if (mounted) {
-          setState(() {
-            _loggedIn = false;
-            _checking = false;
-          });
-        }
-        return;
-      }
-
-      // Network offline: keep logged in so user can retry on Home
-      if (mounted) {
-        setState(() {
-          _loggedIn = true;
-          _checking = false;
-        });
-      }
+      await _api.logout();
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _ready = true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_checking) {
+    if (!_ready) {
       return const Scaffold(
         body: Center(
           child: CircularProgressIndicator(color: PayNoraColors.brandSecondary),
         ),
       );
     }
-    return _loggedIn ? const MainNavigationShell() : const LoginScreen();
+    return const LoginScreen();
   }
 }
 

@@ -99,7 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _isSignUp = widget.initialIsSignUp;
     _selectedCountry = _countries.first;
     if (widget.sessionTimedOut) {
-      _errorMessage = 'Session locked after 3 minutes of inactivity for your security. Please sign in to continue.';
+      _errorMessage = 'Session locked after 2 minutes of inactivity for your security. Please sign in to continue.';
     }
     _loadSavedCredentials();
   }
