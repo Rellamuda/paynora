@@ -289,7 +289,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      '${GatewayRouting.label(route.recommended)} selected automatically · ${route.reason}',
+                      '${GatewayRouting.label(route.recommended)} selected · Standard gateway fee added at checkout so your full $currency deposit credits.',
                       style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
                     ),
                   ),

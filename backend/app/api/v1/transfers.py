@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from decimal import Decimal
+from datetime import datetime, timezone
 import uuid
 from typing import List, Dict, Any, Optional
 from app.transfers.state_machine import TransferState
@@ -11,6 +12,7 @@ from app.receipts.generator import ReceiptGenerator
 from app.api.v1.auth import get_current_user
 from app.wallets.models import WalletEngine, persist_wallets_db
 from app.fx.engine import FXEngine
+from app.fees import calculate_bank_transfer_fee
 from app.storage import load_section, save_section
 
 router = APIRouter(prefix="/transfers", tags=["Transfers"])
@@ -121,7 +123,7 @@ def list_transfers(current_user: dict = Depends(get_current_user)):
                     "token": b.get("token"),
                     "units": b.get("units"),
                     "state": "COMPLETED" if str(b.get("status", "")).upper() in ("SUCCESSFUL", "COMPLETED") else str(b.get("status", "COMPLETED")),
-                    "estimated_fee": "0.00",
+                    "estimated_fee": str(b.get("fee", "0.00")),
                     "rail": f"SendMoni Bills · {op_name}",
                     "created_at": b.get("created_at") or "",
                 })
@@ -208,6 +210,18 @@ async def create_transfer(
     src_curr = payload.source_currency.upper()
     payout_currency = (payload.destination_currency or src_curr).upper()
 
+    # Calculate destination payout amount & zero-loss fee
+    if src_curr == payout_currency:
+        fee_dec = calculate_bank_transfer_fee(amount, src_curr)
+        total_debit = amount + fee_dec
+        destination_amount = f"{amount:.2f}"
+        estimated_fee = f"{fee_dec:.2f}"
+    else:
+        fx_quote = FXEngine.generate_quote(src_curr, payout_currency, str(amount))
+        destination_amount = fx_quote["destination_amount"]
+        estimated_fee = fx_quote["fee"]
+        total_debit = amount
+
     # Check & debit sender's wallet when executing a real payout (account_details provided)
     # or whenever the wallet holds sufficient balance
     wallets = WalletEngine.get_user_wallets(user_id)
@@ -217,22 +231,16 @@ async def create_transfer(
         if not source_wallet:
             raise HTTPException(status_code=400, detail=f"You do not have an active {src_curr} wallet.")
         current_bal = Decimal(source_wallet["available_balance"])
-        if current_bal < amount:
-            raise HTTPException(status_code=400, detail=f"Insufficient {src_curr} wallet balance.")
-        source_wallet["available_balance"] = f"{(current_bal - amount):.2f}"
+        if current_bal < total_debit:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Insufficient {src_curr} wallet balance. Transfer + fee requires {src_curr} {total_debit:.2f} (available: {src_curr} {current_bal:.2f}).",
+            )
+        source_wallet["available_balance"] = f"{(current_bal - total_debit):.2f}"
         debited = True
-    elif source_wallet and Decimal(source_wallet["available_balance"]) >= amount:
-        source_wallet["available_balance"] = f"{(Decimal(source_wallet['available_balance']) - amount):.2f}"
+    elif source_wallet and Decimal(source_wallet["available_balance"]) >= total_debit:
+        source_wallet["available_balance"] = f"{(Decimal(source_wallet['available_balance']) - total_debit):.2f}"
         debited = True
-
-    # Calculate destination payout amount
-    if src_curr == payout_currency:
-        destination_amount = f"{amount:.2f}"
-        estimated_fee = "0.00"
-    else:
-        fx_quote = FXEngine.generate_quote(src_curr, payout_currency, str(amount))
-        destination_amount = fx_quote["destination_amount"]
-        estimated_fee = fx_quote["fee"]
 
     transfer_id = f"trf_{uuid.uuid4().hex[:12]}"
     from app.providers.payment import PaymentGatewayRouter
@@ -257,9 +265,9 @@ async def create_transfer(
             narration=payload.narration
         )
         if disbursal_info.get("status") == "ERROR":
-            # Roll back wallet debit on gateway failure
+            # Roll back full wallet debit (amount + fee) on gateway failure
             if debited and source_wallet:
-                source_wallet["available_balance"] = f"{(Decimal(source_wallet['available_balance']) + amount):.2f}"
+                source_wallet["available_balance"] = f"{(Decimal(source_wallet['available_balance']) + total_debit):.2f}"
             raise HTTPException(status_code=400, detail=disbursal_info.get("message", "Bank payout failed."))
         transfer_state = TransferState.COMPLETED
 
@@ -268,7 +276,8 @@ async def create_transfer(
         "user_id": user_id,
         "idempotency_key": idempotency_key,
         "source_currency": src_curr,
-        "source_amount": str(amount),
+        "source_amount": f"{amount:.2f}",
+        "total_debited": f"{total_debit:.2f}",
         "destination_currency": payout_currency,
         "destination_amount": destination_amount,
         "recipient_name": payload.recipient_name,
@@ -282,7 +291,7 @@ async def create_transfer(
         "estimated_fee": estimated_fee,
         "wallet_balance_after": source_wallet["available_balance"] if source_wallet else None,
         "disbursal": disbursal_info,
-        "created_at": "2026-10-06T22:00:00Z"
+        "created_at": datetime.now(timezone.utc).isoformat()
     }
 
     IDEMPOTENCY_CACHE[idempotency_key] = response_data

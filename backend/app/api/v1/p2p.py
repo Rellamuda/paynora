@@ -40,7 +40,9 @@ USD_RATES: Dict[str, Decimal] = {
     "AED": Decimal("3.6725"),
 }
 
-P2P_FEE_RATE = Decimal("0.003")      # 0.3% FX margin only when currency changes
+from app.fees import P2P_FX_SPREAD
+
+P2P_FEE_RATE = P2P_FX_SPREAD         # 0.5% FX margin only when currency changes; 0.0% same-currency
 P2P_MAX_SINGLE = Decimal("10000")    # USD-equivalent cap per transfer (pre-KYC tier guard)
 
 _LEDGER_LOCK = threading.Lock()

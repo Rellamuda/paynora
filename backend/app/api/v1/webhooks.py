@@ -128,17 +128,20 @@ async def handle_provider_webhook(
             asyncio.create_task(_forward_webhook_to_apps(fwd_urls, body_bytes, fwd_headers))
 
     # 3. Idempotency Check
+    from decimal import Decimal
+    from app.fees import calculate_nuban_deposit_fee, calculate_net_checkout_credit
+
     data_obj = payload.get("data") if isinstance(payload, dict) else {}
-    ref_id = (data_obj or {}).get("reference") or (data_obj or {}).get("id")
+    ref_id = (data_obj or {}).get("reference") or (data_obj or {}).get("tx_ref") or (data_obj or {}).get("id")
     webhook_id = x_webhook_id or payload.get("event_id") or (f"{provider_name}_{ref_id}" if ref_id else f"wh_{hashlib.sha256(body_bytes).hexdigest()[:16]}")
-    if webhook_id in PROCESSED_WEBHOOKS:
+    if webhook_id in PROCESSED_WEBHOOKS or (ref_id and f"{provider_name}_{ref_id}" in PROCESSED_WEBHOOKS):
         return {
             "status": "ALREADY_PROCESSED",
             "webhook_id": webhook_id,
             "message": "Duplicate webhook received and safely acknowledged without double processing.",
         }
 
-    # 4. Process SendMoni Wallet Crediting (Checkout + Dedicated Virtual Account NUBAN)
+    # 4. Process SendMoni Wallet Crediting (Checkout + Dedicated Virtual Account NUBAN — Zero-Loss Net Credit)
     credited_user_id = None
     if provider_name == "flutterwave":
         event = payload.get("event")
@@ -146,19 +149,32 @@ async def handle_provider_webhook(
         charge_status = data.get("status") or payload.get("status")
         if event in ("charge.completed", "charge.successful") and str(charge_status).lower() == "successful":
             user_id = _resolve_user_id_for_flutterwave(data)
-            amount = str(data.get("amount", "0"))
+            gross = Decimal(str(data.get("amount", "0")))
+            prov_fee = Decimal(str(data.get("app_fee") or 0))
             currency = (data.get("currency") or "NGN").upper()
-            if user_id:
+            tx_ref = str(data.get("tx_ref") or "")
+            meta_credit = (data.get("meta") or {}).get("desired_credit")
+            if tx_ref.startswith("sm_va_") or (str(data.get("payment_type", "")).lower() == "bank_transfer" and not meta_credit):
+                fee = calculate_nuban_deposit_fee(gross, currency, prov_fee)
+                net_credit = max(Decimal("0.00"), gross - fee)
+            else:
+                exp_dec = Decimal(str(meta_credit)) if meta_credit else None
+                net_credit = calculate_net_checkout_credit(gross, currency, prov_fee, exp_dec)
+                fee = gross - net_credit
+            amount = f"{net_credit:.2f}"
+            if user_id and net_credit > Decimal("0"):
                 try:
                     WalletEngine.fund_wallet(str(user_id), currency, amount)
                     credited_user_id = str(user_id)
+                    if ref_id:
+                        PROCESSED_WEBHOOKS[f"{provider_name}_{ref_id}"] = {"status": "PROCESSED"}
                     from app.notifications.service import NotificationService
                     NotificationService.dispatch(
                         user_id=str(user_id),
                         title="Instant Deposit Credited",
-                        message=f"Your {currency} wallet has been credited with {currency} {amount} via Flutterwave.",
+                        message=f"Your {currency} wallet has been credited with {currency} {amount} (gross {currency} {gross:.2f}, fee {currency} {fee:.2f}).",
                         notification_type="CREDIT_ALERT",
-                        data={"amount": amount, "currency": currency, "provider": "flutterwave"},
+                        data={"amount": amount, "gross_amount": f"{gross:.2f}", "fee": f"{fee:.2f}", "currency": currency, "provider": "flutterwave"},
                     )
                 except Exception as e:
                     print(f"Error auto-crediting wallet via Flutterwave webhook: {e}")
@@ -168,21 +184,32 @@ async def handle_provider_webhook(
         if event == "charge.success":
             data = payload.get("data", {})
             user_id = _resolve_user_id_for_paystack(data)
-            amount_kobo = data.get("amount", 0)
+            gross = Decimal(str(data.get("amount", 0))) / Decimal("100")
+            prov_fee = Decimal(str(data.get("fees") or 0)) / Decimal("100")
             currency = (data.get("currency") or "NGN").upper()
-            amount = f"{(amount_kobo / 100):.2f}"
-            if user_id:
+            channel = str(data.get("channel") or "paystack")
+            meta_credit = (data.get("metadata") or {}).get("desired_credit")
+            if channel == "dedicated_nuban":
+                fee = calculate_nuban_deposit_fee(gross, currency, prov_fee)
+                net_credit = max(Decimal("0.00"), gross - fee)
+            else:
+                exp_dec = Decimal(str(meta_credit)) if meta_credit else None
+                net_credit = calculate_net_checkout_credit(gross, currency, prov_fee, exp_dec)
+                fee = gross - net_credit
+            amount = f"{net_credit:.2f}"
+            if user_id and net_credit > Decimal("0"):
                 try:
                     WalletEngine.fund_wallet(user_id, currency, amount)
                     credited_user_id = user_id
-                    channel = data.get("channel", "paystack")
+                    if ref_id:
+                        PROCESSED_WEBHOOKS[f"{provider_name}_{ref_id}"] = {"status": "PROCESSED"}
                     from app.notifications.service import NotificationService
                     NotificationService.dispatch(
                         user_id=user_id,
                         title="Bank Transfer Received" if channel == "dedicated_nuban" else "Instant Deposit Credited",
-                        message=f"Your {currency} wallet has been credited with {currency} {amount} via Paystack ({channel}).",
+                        message=f"Your {currency} wallet has been credited with {currency} {amount} (gross {currency} {gross:.2f}, fee {currency} {fee:.2f}).",
                         notification_type="CREDIT_ALERT",
-                        data={"amount": amount, "currency": currency, "provider": "paystack", "channel": channel},
+                        data={"amount": amount, "gross_amount": f"{gross:.2f}", "fee": f"{fee:.2f}", "currency": currency, "provider": "paystack", "channel": channel},
                     )
                 except Exception as e:
                     print(f"Error auto-crediting wallet via Paystack webhook: {e}")

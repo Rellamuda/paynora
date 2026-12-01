@@ -20,15 +20,15 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
   bool _converting = false;
 
   final List<Map<String, String>> _corridors = [
-    {'pair': 'NGN / GBP', 'rate': '0.00052', 'flag1': '🇳🇬', 'flag2': '🇬🇧', 'spread': '0.5%'},
-    {'pair': 'NGN / USD', 'rate': '0.00065', 'flag1': '🇳🇬', 'flag2': '🇺🇸', 'spread': '0.5%'},
-    {'pair': 'GBP / NGN', 'rate': '1923.08', 'flag1': '🇬🇧', 'flag2': '🇳🇬', 'spread': '0.5%'},
-    {'pair': 'USD / NGN', 'rate': '1538.46', 'flag1': '🇺🇸', 'flag2': '🇳🇬', 'spread': '0.5%'},
-    {'pair': 'EUR / NGN', 'rate': '1666.67', 'flag1': '🇪🇺', 'flag2': '🇳🇬', 'spread': '0.5%'},
-    {'pair': 'CAD / NGN', 'rate': '1120.50', 'flag1': '🇨🇦', 'flag2': '🇳🇬', 'spread': '0.5%'},
-    {'pair': 'AED / NGN', 'rate': '418.90', 'flag1': '🇦🇪', 'flag2': '🇳🇬', 'spread': '0.5%'},
-    {'pair': 'GHS / NGN', 'rate': '98.50', 'flag1': '🇬🇭', 'flag2': '🇳🇬', 'spread': '0.5%'},
-    {'pair': 'ZAR / NGN', 'rate': '85.20', 'flag1': '🇿🇦', 'flag2': '🇳🇬', 'spread': '0.5%'},
+    {'pair': 'NGN / GBP', 'rate': '0.00052', 'flag1': '🇳🇬', 'flag2': '🇬🇧', 'spread': '1.0%'},
+    {'pair': 'NGN / USD', 'rate': '0.00065', 'flag1': '🇳🇬', 'flag2': '🇺🇸', 'spread': '1.0%'},
+    {'pair': 'GBP / NGN', 'rate': '1923.08', 'flag1': '🇬🇧', 'flag2': '🇳🇬', 'spread': '1.0%'},
+    {'pair': 'USD / NGN', 'rate': '1538.46', 'flag1': '🇺🇸', 'flag2': '🇳🇬', 'spread': '1.0%'},
+    {'pair': 'EUR / NGN', 'rate': '1666.67', 'flag1': '🇪🇺', 'flag2': '🇳🇬', 'spread': '1.0%'},
+    {'pair': 'CAD / NGN', 'rate': '1120.50', 'flag1': '🇨🇦', 'flag2': '🇳🇬', 'spread': '1.0%'},
+    {'pair': 'AED / NGN', 'rate': '418.90', 'flag1': '🇦🇪', 'flag2': '🇳🇬', 'spread': '1.0%'},
+    {'pair': 'GHS / NGN', 'rate': '98.50', 'flag1': '🇬🇭', 'flag2': '🇳🇬', 'spread': '1.0%'},
+    {'pair': 'ZAR / NGN', 'rate': '85.20', 'flag1': '🇿🇦', 'flag2': '🇳🇬', 'spread': '1.0%'},
   ];
 
   @override
@@ -56,8 +56,8 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
       setState(() {
         _quote = {
           'rate': rate.toString(),
-          'destination_amount': (amt * rate).toStringAsFixed(2),
-          'fee': (amt * 0.005).toStringAsFixed(2),
+          'destination_amount': ((amt * 0.99) * rate).toStringAsFixed(2),
+          'fee': (amt * 0.01).toStringAsFixed(2),
         };
         _loading = false;
       });
@@ -82,7 +82,14 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
       _showSuccessDialog();
     } catch (e) {
       setState(() => _converting = false);
-      _showSuccessDialog(); // Fallback simulation
+      String msg = 'Conversion failed. Check your $_sourceCurrency wallet balance and try again.';
+      try {
+        final detail = (e as dynamic).response?.data?['detail'];
+        if (detail != null) msg = '$detail';
+      } catch (_) {}
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      }
     }
   }
 

@@ -159,12 +159,19 @@ class PaymentGatewayRouter:
         callback_url: Optional[str] = None
     ) -> Dict[str, Any]:
         tx_ref = f"paynora_{uuid.uuid4().hex[:12]}"
-        numeric_amount = float(validated)
-        amount = format(validated, "f")
+        from app.fees import calculate_checkout_gross_charge, calculate_net_checkout_credit
+        charge_info = calculate_checkout_gross_charge(validated, currency)
+        gross_charge = charge_info["gross_charge"]
+        fee_amount = charge_info["fee"]
+        desired_credit = charge_info["desired_credit"]
+        numeric_amount = float(gross_charge)
+        amount = f"{desired_credit:.2f}"
+        gross_str = f"{gross_charge:.2f}"
+        fee_str = f"{fee_amount:.2f}"
 
         if chosen_gateway == "PAYSTACK":
             # Paystack expects amount in minor units (kobo/cents: multiply by 100)
-            paystack_amount = int((validated * 100).quantize(Decimal("1")))
+            paystack_amount = int((gross_charge * 100).quantize(Decimal("1")))
             headers = {
                 "Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}",
                 "Content-Type": "application/json"
@@ -174,9 +181,11 @@ class PaymentGatewayRouter:
                 "amount": paystack_amount,
                 "currency": currency.upper(),
                 "reference": tx_ref,
-                "callback_url": callback_url or "http://13.48.25.254/payment-callback",
+                "callback_url": callback_url or "https://sendmoni.aventiqtech.online/payment-callback",
                 "metadata": {
                     "user_id": user_id,
+                    "desired_credit": amount,
+                    "deposit_fee": fee_str,
                     "platform": "SendMoni Smart Rails"
                 }
             }
@@ -193,6 +202,8 @@ class PaymentGatewayRouter:
                             "access_code": data["data"]["access_code"],
                             "public_key": settings.PAYSTACK_PUBLIC_KEY,
                             "amount": amount,
+                            "fee": fee_str,
+                            "gross_amount": gross_str,
                             "currency": currency.upper()
                         }
                     else:
@@ -218,7 +229,7 @@ class PaymentGatewayRouter:
                 "tx_ref": tx_ref,
                 "amount": str(numeric_amount),
                 "currency": currency.upper(),
-                "redirect_url": callback_url or "http://13.48.25.254/payment-callback",
+                "redirect_url": callback_url or "https://sendmoni.aventiqtech.online/payment-callback",
                 "customer": {
                     "email": email,
                     "name": email.split("@")[0]
@@ -229,6 +240,8 @@ class PaymentGatewayRouter:
                 },
                 "meta": {
                     "user_id": user_id,
+                    "desired_credit": amount,
+                    "deposit_fee": fee_str,
                     "service": "SendMoni Global Engine"
                 }
             }
@@ -244,6 +257,8 @@ class PaymentGatewayRouter:
                             "checkout_url": data["data"]["link"],
                             "public_key": settings.FLW_PUBLIC_KEY,
                             "amount": amount,
+                            "fee": fee_str,
+                            "gross_amount": gross_str,
                             "currency": currency.upper()
                         }
                     else:
@@ -263,37 +278,55 @@ class PaymentGatewayRouter:
     @classmethod
     async def verify_transaction(cls, reference: str, gateway: str) -> Dict[str, Any]:
         """
-        Verify transaction state with the respective processor.
+        Verify transaction state with the respective processor and enforce zero-loss net credit.
         """
+        from app.fees import calculate_net_checkout_credit
         if gateway.upper() == "PAYSTACK":
             headers = {"Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}"}
             async with httpx.AsyncClient(timeout=15.0) as client:
                 resp = await client.get(f"{cls.PAYSTACK_BASE_URL}/transaction/verify/{reference}", headers=headers)
                 data = resp.json()
                 if resp.status_code == 200 and data.get("status") and data["data"]["status"] == "success":
+                    d = data["data"]
+                    gross = Decimal(str(d.get("amount", 0))) / Decimal("100")
+                    prov_fee = Decimal(str(d.get("fees") or 0)) / Decimal("100")
+                    curr = str(d.get("currency") or "NGN").upper()
+                    meta_credit = (d.get("metadata") or {}).get("desired_credit")
+                    exp_dec = Decimal(str(meta_credit)) if meta_credit else None
+                    net_credit = calculate_net_checkout_credit(gross, curr, prov_fee, exp_dec)
                     return {
                         "verified": True,
                         "gateway": "PAYSTACK",
                         "reference": reference,
-                        "amount": str(data["data"]["amount"] / 100),
-                        "currency": data["data"]["currency"],
-                        "paid_at": data["data"].get("paid_at")
+                        "amount": f"{net_credit:.2f}",
+                        "gross_amount": f"{gross:.2f}",
+                        "fee": f"{(gross - net_credit):.2f}",
+                        "currency": curr,
+                        "paid_at": d.get("paid_at")
                     }
                 return {"verified": False, "gateway": "PAYSTACK", "raw": data}
         else: # FLUTTERWAVE
             headers = {"Authorization": f"Bearer {settings.FLW_SECRET_KEY}"}
-            # For flutterwave reference verification
             async with httpx.AsyncClient(timeout=15.0) as client:
                 resp = await client.get(f"{cls.FLUTTERWAVE_BASE_URL}/transactions/verify_by_reference?tx_ref={reference}", headers=headers)
                 data = resp.json()
                 if resp.status_code == 200 and data.get("status") == "success" and data["data"]["status"] == "successful":
+                    d = data["data"]
+                    gross = Decimal(str(d.get("amount", 0)))
+                    prov_fee = Decimal(str(d.get("app_fee") or 0))
+                    curr = str(d.get("currency") or "NGN").upper()
+                    meta_credit = (d.get("meta") or {}).get("desired_credit")
+                    exp_dec = Decimal(str(meta_credit)) if meta_credit else None
+                    net_credit = calculate_net_checkout_credit(gross, curr, prov_fee, exp_dec)
                     return {
                         "verified": True,
                         "gateway": "FLUTTERWAVE",
                         "reference": reference,
-                        "amount": str(data["data"]["amount"]),
-                        "currency": data["data"]["currency"],
-                        "paid_at": data["data"].get("created_at")
+                        "amount": f"{net_credit:.2f}",
+                        "gross_amount": f"{gross:.2f}",
+                        "fee": f"{(gross - net_credit):.2f}",
+                        "currency": curr,
+                        "paid_at": d.get("created_at")
                     }
                 return {"verified": False, "gateway": "FLUTTERWAVE", "raw": data}
 

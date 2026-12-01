@@ -125,10 +125,11 @@ async def test_wallet_activation_and_ledger_integrity(monkeypatch):
             headers=headers
         )
         assert pwr_res.status_code == 200
-        assert pwr_res.json()["wallet_balance_after"] == "493000.00"
+        assert pwr_res.json()["fee"] == "100.00"
+        assert pwr_res.json()["wallet_balance_after"] == "492900.00"
         assert len(pwr_res.json()["token"]) >= 24
 
-        # 7. Verify Bank Transfer with account_details deducts wallet balance & disburses payout
+        # 7. Verify Bank Transfer with account_details deducts wallet balance (amount + NGN 35 NIP fee) & disburses payout
         bank_res = await client.post(
             "/api/v1/transfers",
             json={
@@ -147,7 +148,8 @@ async def test_wallet_activation_and_ledger_integrity(monkeypatch):
         assert bank_res.status_code == 201
         bank_data = bank_res.json()
         assert bank_data["state"] == "COMPLETED"
-        assert bank_data["wallet_balance_after"] == "480000.00"
+        assert bank_data["estimated_fee"] == "35.00"
+        assert bank_data["wallet_balance_after"] == "479865.00"
         assert bank_data["disbursal"]["status"] == "SUCCESS"
 
         # 8. Verify Completed Bill Reversal is Blocked (Telcos/DisCos/Flutterwave do not support post-vend reversals)

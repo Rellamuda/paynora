@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/receipt_pdf_service.dart';
 import '../theme/design_tokens.dart';
 
 /// Local Bank Transfer: Local Currency Wallet -> local commercial bank in the same country.
@@ -46,6 +47,19 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
   String get _symbol => _countryMeta[_currency]?['symbol'] ?? '$_currency ';
   String get _country => _countryMeta[_currency]?['country'] ?? 'NG';
   int get _minAccLen => _country == 'NG' ? 10 : 7;
+
+  double _transferFee(double amount) {
+    if (amount <= 0) return 0.0;
+    if (_currency.toUpperCase() == 'NGN') {
+      if (amount <= 5000) return 25.0;
+      if (amount <= 50000) return 35.0;
+      return 65.0;
+    }
+    final pct = amount * 0.005;
+    if (pct < 1.0) return 1.0;
+    if (pct > 50.0) return 50.0;
+    return double.parse(pct.toStringAsFixed(2));
+  }
 
   @override
   void initState() {
@@ -246,6 +260,8 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
 
   Future<void> _confirmAndSend() async {
     final amount = double.tryParse(_amountCtrl.text.replaceAll(',', '')) ?? 0;
+    final fee = _transferFee(amount);
+    final totalDebit = amount + fee;
     final bal = double.tryParse(_balance) ?? 0;
     final recipientName = _recipientNameCtrl.text.trim().isNotEmpty
         ? _recipientNameCtrl.text.trim()
@@ -262,8 +278,8 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
       _snack('Enter a valid amount.');
       return;
     }
-    if (amount > bal) {
-      _snack('Insufficient $_currency balance.');
+    if (totalDebit > bal) {
+      _snack('Insufficient $_currency balance. Transfer + fee requires $_symbol${totalDebit.toStringAsFixed(2)}.');
       return;
     }
 
@@ -272,7 +288,7 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Confirm Transfer'),
         content: Text(
-          'Send $_symbol${_amountCtrl.text} to\n$recipientName\n${_selectedBank!['name']} • ${_accountCtrl.text}',
+          'Send $_symbol${amount.toStringAsFixed(2)} to\n$recipientName\n${_selectedBank!['name']} • ${_accountCtrl.text}\n\nTransfer Fee: $_symbol${fee.toStringAsFixed(2)}\nTotal Wallet Debit: $_symbol${totalDebit.toStringAsFixed(2)}',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -307,7 +323,12 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
       });
     } catch (e) {
       setState(() => _sending = false);
-      _snack('Transfer failed. Please try again.');
+      String msg = 'Transfer failed. Please try again.';
+      try {
+        final detail = (e as dynamic).response?.data?['detail'];
+        if (detail != null) msg = '$detail';
+      } catch (_) {}
+      _snack(msg);
     }
   }
 
@@ -363,8 +384,8 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
                     color: PayNoraColors.brandSecondary.withOpacity(0.2),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Text('No FX fee',
-                      style: TextStyle(color: PayNoraColors.brandSecondary, fontSize: 11, fontWeight: FontWeight.bold)),
+                  child: Text(_currency == 'NGN' ? '₦25–₦65 NIP fee' : '0.5% Bank fee',
+                      style: const TextStyle(color: PayNoraColors.brandSecondary, fontSize: 11, fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
@@ -550,8 +571,67 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
                 style: const TextStyle(color: Colors.grey, height: 1.5),
               ),
               const SizedBox(height: 10),
-              Text('Ref: ${_success?['transfer_id'] ?? ''}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 36),
+              Text('Fee: $_symbol${_success?['estimated_fee'] ?? '0.00'} · Ref: ${_success?['transfer_id'] ?? ''}',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 24),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        final ref = '${_success?['transfer_id'] ?? 'SM_TRF'}';
+                        final amt = '$_symbol${_success?['source_amount'] ?? _amountCtrl.text}';
+                        final rows = <List<String>>[
+                          ['Reference', ref],
+                          ['Recipient', _recipientNameCtrl.text],
+                          ['Bank', '${_selectedBank?['name'] ?? ''}'],
+                          ['Account Number', _accountCtrl.text.trim()],
+                          ['Amount Sent', amt],
+                          ['Transfer Fee', '$_symbol${_success?['estimated_fee'] ?? '0.00'}'],
+                          ['Status', '${_success?['state'] ?? 'COMPLETED'}'],
+                        ];
+                        ReceiptPdfService.shareReceiptPdf(
+                          title: 'SendMoni Bank Transfer Receipt',
+                          amountDisplay: amt,
+                          statusLabel: '${_success?['state'] ?? 'COMPLETED'}',
+                          reference: ref,
+                          rows: rows,
+                        );
+                      },
+                      icon: const Icon(Icons.share_rounded, size: 17, color: PayNoraColors.brandSecondary),
+                      label: const Text('Send PDF', style: TextStyle(fontWeight: FontWeight.w800, color: PayNoraColors.brandSecondary)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        final ref = '${_success?['transfer_id'] ?? 'SM_TRF'}';
+                        final amt = '$_symbol${_success?['source_amount'] ?? _amountCtrl.text}';
+                        final rows = <List<String>>[
+                          ['Reference', ref],
+                          ['Recipient', _recipientNameCtrl.text],
+                          ['Bank', '${_selectedBank?['name'] ?? ''}'],
+                          ['Account Number', _accountCtrl.text.trim()],
+                          ['Amount Sent', amt],
+                          ['Transfer Fee', '$_symbol${_success?['estimated_fee'] ?? '0.00'}'],
+                          ['Status', '${_success?['state'] ?? 'COMPLETED'}'],
+                        ];
+                        ReceiptPdfService.printReceiptPdf(
+                          title: 'SendMoni Bank Transfer Receipt',
+                          amountDisplay: amt,
+                          statusLabel: '${_success?['state'] ?? 'COMPLETED'}',
+                          reference: ref,
+                          rows: rows,
+                        );
+                      },
+                      icon: const Icon(Icons.print_rounded, size: 17, color: PayNoraColors.brandPrimary),
+                      label: const Text('Print Receipt', style: TextStyle(fontWeight: FontWeight.w800, color: PayNoraColors.brandPrimary)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 height: 52,

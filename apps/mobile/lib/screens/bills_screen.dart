@@ -504,6 +504,8 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
           ['Meter', _meterNo.text],
           ['Customer', '${res['customer_name']}'],
           ['Amount', '$_symbol${res['amount']}'],
+          ['Convenience Fee', '$_symbol${res['fee'] ?? '100.00'}'],
+          if (res['total_debited'] != null) ['Total Charged', '$_symbol${res['total_debited']}'],
           if (_meterType == 'PREPAID' && (res['units'] ?? '').toString().isNotEmpty) ['Units', '${res['units']}'],
           if (res['wallet_balance_after'] != null) ['New Balance', '$_symbol${res['wallet_balance_after']}'],
           ['Reference', txId],
@@ -1150,12 +1152,16 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
         ],
       ]),
       _card(isDark, [
-        _label('AMOUNT (NGN)'),
+        _label('AMOUNT (NGN) · +₦100.00 CONVENIENCE FEE'),
         TextField(
           controller: _powerAmount,
           keyboardType: TextInputType.number,
           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-          decoration: InputDecoration(prefixText: '$_symbol ', hintText: '0'),
+          decoration: InputDecoration(
+            prefixText: '$_symbol ',
+            hintText: '0',
+            helperText: 'Standard ₦100.00 DisCo convenience fee applies on electricity payments',
+          ),
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 12),

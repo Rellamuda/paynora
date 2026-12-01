@@ -109,6 +109,12 @@ async def create_my_virtual_account(
         persist_users_db()
     return res
 
+@router.get("/fee-schedule")
+def get_fee_schedule():
+    """Return SendMoni's transparent zero-loss Nigerian & cross-border fee schedule."""
+    from app.fees import public_fee_schedule
+    return public_fee_schedule()
+
 @router.get("/gateway-routing")
 def gateway_routing_table():
     """Smart gateway routing table: recommended/supported gateway and limits per currency."""
@@ -149,16 +155,28 @@ async def verify_deposit(
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Verifies gateway transaction status and credits wallet if successful.
+    Verifies gateway transaction status and credits wallet once (idempotent with webhooks).
     """
     from app.providers.payment import PaymentGatewayRouter
+    from app.api.v1.webhooks import PROCESSED_WEBHOOKS
     user_id = current_user["user_id"]
-    
+    dedup_key = f"{payload.gateway.lower()}_{payload.reference}"
+
+    if dedup_key in PROCESSED_WEBHOOKS:
+        wallets = WalletEngine.get_user_wallets(user_id)
+        wallet = next((w for w in wallets if w["currency"] == payload.currency.upper()), None)
+        return {
+            "status": "SUCCESS",
+            "message": "Deposit already confirmed and credited to wallet",
+            "wallet": wallet,
+        }
+
     verification = await PaymentGatewayRouter.verify_transaction(
         reference=payload.reference,
         gateway=payload.gateway
     )
     if verification.get("verified"):
+        PROCESSED_WEBHOOKS[dedup_key] = {"status": "PROCESSED", "credited_user_id": user_id}
         wallet = WalletEngine.fund_wallet(user_id, payload.currency, verification.get("amount", "0"))
         return {
             "status": "SUCCESS",
@@ -190,16 +208,28 @@ def convert_wallet_currency(
     payload: ConvertWalletPayload,
     current_user: dict = Depends(get_current_user)
 ):
-    """Instant multi-currency exchange between user wallets."""
+    """Instant multi-currency exchange between user wallets using server-enforced FX quote & 1.0% spread."""
+    from app.fx.engine import FXEngine
     user_id = current_user["user_id"]
     try:
+        quote = FXEngine.generate_quote(
+            payload.from_currency,
+            payload.to_currency,
+            payload.from_amount,
+        )
         result = WalletEngine.convert_wallet_currency(
             user_id,
             payload.from_currency,
             payload.to_currency,
             payload.from_amount,
-            payload.to_amount
+            quote["destination_amount"],
         )
-        return {"status": "CONVERTED", **result}
+        return {
+            "status": "CONVERTED",
+            "fee": quote["fee"],
+            "exchange_rate": quote["exchange_rate"],
+            "destination_amount": quote["destination_amount"],
+            **result,
+        }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

@@ -24,6 +24,7 @@ from app.api.v1.auth import get_current_user
 from app.wallets.models import WalletEngine, resolve_local_currency, persist_wallets_db
 from app.storage import load_section, save_section
 from app.config import settings
+from app.fees import ELECTRICITY_CONVENIENCE_FEE_NGN
 from app.providers.bill_lookup import (
     lookup_mobile_network,
     verify_meter,
@@ -459,6 +460,8 @@ async def purchase_airtime(payload: AirtimePurchaseRequest, current_user: dict =
         "operator": net["operator_code"],
         **net,
         "amount": f"{amount:.2f}",
+        "fee": "0.00",
+        "total_debited": f"{amount:.2f}",
         "currency": local_wallet["currency"],
         "wallet_balance_after": local_wallet["available_balance"],
         "live_provider": flw_res is not None,
@@ -515,6 +518,8 @@ async def purchase_data_bundle(payload: DataBundlePurchaseRequest, current_user:
         **net,
         "plan_id": payload.plan_id,
         "amount": f"{amount:.2f}",
+        "fee": "0.00",
+        "total_debited": f"{amount:.2f}",
         "currency": local_wallet["currency"],
         "wallet_balance_after": local_wallet["available_balance"],
         "live_provider": flw_res is not None,
@@ -544,11 +549,13 @@ async def purchase_electricity(payload: ElectricityPaymentRequest, current_user:
     if verified["status"] != "VALID":
         raise HTTPException(status_code=404, detail=verified["message"])
 
-    local_wallet = _debit_local_wallet(user_id, amount)
+    fee = ELECTRICITY_CONVENIENCE_FEE_NGN
+    total_debit = amount + fee
+    local_wallet = _debit_local_wallet(user_id, total_debit)
     tx_id = f"pwr_{uuid.uuid4().hex[:10]}"
     flw_res = await _call_flw_bills(meter, amount, verified["biller_name"], tx_id)
     if flw_res and "_error" in flw_res:
-        _credit_local_wallet(user_id, amount)
+        _credit_local_wallet(user_id, total_debit)
         raise HTTPException(status_code=400, detail=f"{flw_res['_error']} Your wallet has been refunded.")
 
     provider_token = (flw_res or {}).get("recharge_token") or (flw_res or {}).get("token") or (flw_res or {}).get("extra")
@@ -576,6 +583,8 @@ async def purchase_electricity(payload: ElectricityPaymentRequest, current_user:
         "customer_name": verified["customer_name"],
         "address": verified.get("address", ""),
         "amount": f"{amount:.2f}",
+        "fee": f"{fee:.2f}",
+        "total_debited": f"{total_debit:.2f}",
         "currency": local_wallet["currency"],
         "wallet_balance_after": local_wallet["available_balance"],
         "token": token_formatted,
