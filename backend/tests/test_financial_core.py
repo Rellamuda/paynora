@@ -25,6 +25,9 @@ async def test_wallet_activation_and_ledger_integrity(monkeypatch):
 
     monkeypatch.setattr(bills_mod, "flw_configured", lambda: False)
     monkeypatch.setattr(bills_mod, "verify_meter", fake_verify_meter)
+    from app.config import settings
+    monkeypatch.setattr(settings, "PAYSTACK_SECRET_KEY", "")
+    monkeypatch.setattr(settings, "FLW_SECRET_KEY", "")
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:

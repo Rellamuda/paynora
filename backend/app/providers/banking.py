@@ -433,6 +433,8 @@ class BankingEngine:
         is_live_paystack = bool(settings.PAYSTACK_SECRET_KEY and not settings.PAYSTACK_SECRET_KEY.startswith("sk_test_"))
         is_live_flw = bool(settings.FLW_SECRET_KEY and "TEST" not in settings.FLW_SECRET_KEY.upper())
 
+        last_error: Optional[str] = None
+
         # 1. Try Paystack Transfer API for NGN / GHS / ZAR / KES when live key is configured
         if is_live_paystack and curr in ("NGN", "GHS", "ZAR", "KES") and account_bank.isdigit():
             try:
@@ -472,7 +474,11 @@ class BankingEngine:
                                 "reference": ref,
                                 "raw": tx_data,
                             }
+                        last_error = str(tx_data.get("message") or "Paystack transfer failed")
+                    else:
+                        last_error = str(rec_data.get("message") or "Paystack recipient creation failed")
             except Exception as e:
+                last_error = f"Paystack transfer error: {e}"
                 print(f"[BankingEngine] Paystack transfer attempt failed, failing over to Flutterwave: {e}")
 
         # 2. Try Flutterwave Transfer API when live key is configured
@@ -489,7 +495,7 @@ class BankingEngine:
                     "narration": narration or f"SendMoni Transfer {transfer_id}",
                     "currency": curr,
                     "reference": ref,
-                    "callback_url": "http://13.48.25.254:8000/api/v1/webhooks/flutterwave",
+                    "callback_url": "https://sendmoni.aventiqtech.online/api/v1/webhooks/flutterwave",
                     "debit_currency": curr
                 }
                 async with httpx.AsyncClient(timeout=20.0) as client:
@@ -508,19 +514,25 @@ class BankingEngine:
                         }
                     else:
                         msg = str(data.get("message", "Flutterwave transfer failed"))
-                        if any(k in msg.lower() for k in ("administrator", "insufficient", "not enabled", "cannot be processed", "whitelist", "ip", "balance")):
-                            print(f"[BankingEngine] Live Flutterwave Transfer notice ({msg}); completing via internal ledger.")
-                        else:
-                            return {
-                                "status": "ERROR",
-                                "message": msg,
-                                "code": "PROVIDER_DISBURSAL_FAILED",
-                                "raw": data
-                            }
+                        return {
+                            "status": "ERROR",
+                            "message": msg,
+                            "code": "PROVIDER_DISBURSAL_FAILED",
+                            "raw": data
+                        }
             except Exception as e:
+                last_error = f"Flutterwave transfer network error: {e}"
                 print(f"[BankingEngine] Flutterwave transfer network notice: {e}")
 
-        # 3. Mock success for simulation / development when no live keys are set
+        # Never silently fake a SANDBOX success when live payment keys are configured
+        if is_live_paystack or is_live_flw:
+            return {
+                "status": "ERROR",
+                "message": last_error or "Live payout gateway could not complete this bank transfer. Your wallet has not been debited.",
+                "code": "PROVIDER_DISBURSAL_FAILED",
+            }
+
+        # 3. Mock success strictly for local development / unit tests when NO live keys are configured
         return {
             "status": "SUCCESS",
             "gateway": "SANDBOX",
