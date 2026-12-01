@@ -81,15 +81,83 @@ async def resolve_bank_account(payload: ResolveAccountRequest):
 
 @router.get("")
 def list_transfers(current_user: dict = Depends(get_current_user)):
-    """List recent cross-border transfers and ledger states for the authenticated user."""
+    """
+    Unified chronological transaction history for the authenticated user:
+    combines Bank/Cross-Border Transfers, Bills & Utilities (Airtime, Data, Electricity),
+    and App-to-App (P2P) transfers.
+    """
     user_id = current_user.get("user_id")
-    user_transfers = [
-        tx for tx in TRANSFERS_LIST
-        if tx.get("user_id") == user_id or tx.get("sender_user_id") == user_id or tx.get("recipient_user_id") == user_id
-    ]
+    unified: List[Dict[str, Any]] = []
+
+    # 1. Bank & Cross-Border Transfers
+    for tx in TRANSFERS_LIST:
+        if tx.get("user_id") == user_id or tx.get("sender_user_id") == user_id or tx.get("recipient_user_id") == user_id:
+            item = dict(tx)
+            item.setdefault("category", item.get("payout_method") or "TRANSFER")
+            item.setdefault("direction", "CREDIT" if item.get("recipient_user_id") == user_id and item.get("user_id") != user_id else "DEBIT")
+            unified.append(item)
+
+    # 2. Bills & Utilities (Airtime, Data, Electricity)
+    try:
+        from app.api.v1.bills import AIRTIME_TRANSACTIONS
+        for tx_id, b in AIRTIME_TRANSACTIONS.items():
+            if b.get("user_id") == user_id:
+                cat = (b.get("category") or "BILL").upper()
+                op_name = b.get("operator_name") or b.get("disco_name") or b.get("operator") or cat
+                target = b.get("meter_number") or b.get("phone_number") or ""
+                unified.append({
+                    "transfer_id": b.get("transaction_id") or tx_id,
+                    "user_id": user_id,
+                    "category": cat,
+                    "direction": "DEBIT",
+                    "source_currency": b.get("currency", "NGN"),
+                    "source_amount": str(b.get("amount", "0.00")),
+                    "destination_currency": b.get("currency", "NGN"),
+                    "destination_amount": str(b.get("amount", "0.00")),
+                    "recipient_name": f"{op_name} ({cat.title()})",
+                    "recipient_account": target,
+                    "plan_name": b.get("plan_name"),
+                    "customer_name": b.get("customer_name"),
+                    "token": b.get("token"),
+                    "units": b.get("units"),
+                    "state": "COMPLETED" if str(b.get("status", "")).upper() in ("SUCCESSFUL", "COMPLETED") else str(b.get("status", "COMPLETED")),
+                    "estimated_fee": "0.00",
+                    "rail": f"SendMoni Bills · {op_name}",
+                    "created_at": b.get("created_at") or "",
+                })
+    except Exception:
+        pass
+
+    # 3. App-to-App (P2P) Transfers
+    try:
+        from app.api.v1.p2p import P2P_TRANSFERS
+        for p in P2P_TRANSFERS:
+            if p.get("sender_user_id") == user_id or p.get("recipient_user_id") == user_id:
+                is_credit = p.get("recipient_user_id") == user_id and p.get("sender_user_id") != user_id
+                unified.append({
+                    "transfer_id": p.get("transfer_id") or f"p2p_{uuid.uuid4().hex[:8]}",
+                    "user_id": user_id,
+                    "category": "P2P",
+                    "direction": "CREDIT" if is_credit else "DEBIT",
+                    "source_currency": p.get("destination_currency") if is_credit else p.get("source_currency", "NGN"),
+                    "source_amount": str(p.get("destination_amount") if is_credit else p.get("source_amount", "0.00")),
+                    "destination_currency": p.get("destination_currency", "NGN"),
+                    "destination_amount": str(p.get("destination_amount", "0.00")),
+                    "recipient_name": p.get("sender_name", "SendMoni User") if is_credit else p.get("recipient_name", "SendMoni User"),
+                    "state": p.get("state", "COMPLETED"),
+                    "estimated_fee": str(p.get("fee", "0.00")),
+                    "rail": "SendMoni Instant P2P",
+                    "note": p.get("note"),
+                    "created_at": p.get("created_at") or "",
+                })
+    except Exception:
+        pass
+
+    # Sort newest first
+    unified.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
     return {
-        "transfers": user_transfers,
-        "count": len(user_transfers)
+        "transfers": unified,
+        "count": len(unified)
     }
 
 @router.get("/{transfer_id}")

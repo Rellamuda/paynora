@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:local_auth/local_auth.dart';
 import '../services/api_service.dart';
 import '../theme/design_tokens.dart';
 import 'login_screen.dart';
@@ -17,9 +18,10 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final ApiService _api = ApiService();
   final ImagePicker _picker = ImagePicker();
+  final LocalAuthentication _localAuth = LocalAuthentication();
   Map<String, dynamic>? _profile;
   bool _twoFactorEnabled = true;
-  bool _biometricsEnabled = true;
+  bool _biometricsEnabled = false;
   bool _deleting = false;
   bool _kycSelfieVerified = true;
   String _kycDocType = 'PASSPORT';
@@ -28,6 +30,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadProfile();
+    _loadBiometricPreference();
+  }
+
+  Future<void> _loadBiometricPreference() async {
+    try {
+      final enabled = await _api.isBiometricEnabled();
+      if (mounted) setState(() => _biometricsEnabled = enabled);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleBiometricLogin(bool enable) async {
+    if (!enable) {
+      await _api.disableBiometricLogin();
+      if (mounted) {
+        setState(() => _biometricsEnabled = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Fingerprint sign-in disabled.')),
+        );
+      }
+      return;
+    }
+
+    try {
+      final supported = await _localAuth.isDeviceSupported();
+      final canCheck = await _localAuth.canCheckBiometrics;
+      if (!supported && !canCheck) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No fingerprint or biometric sensor is enrolled on this device.')),
+          );
+        }
+        return;
+      }
+
+      final didAuth = await _localAuth.authenticate(
+        localizedReason: 'Place your finger on the sensor to enable SendMoni Fingerprint Sign-In',
+        options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+      );
+      if (!didAuth) return;
+
+      final saved = await _api.enableBiometricLogin(email: _profile?['email']?.toString());
+      if (mounted) {
+        if (saved) {
+          setState(() => _biometricsEnabled = true);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Fingerprint sign-in enabled! You can now sign in with your thumbprint.')),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Please log out and sign in once with your password, then enable Fingerprint Sign-In.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not enable fingerprint sign-in: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _loadProfile() async {
@@ -574,11 +636,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Divider(height: 12),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Biometric FaceID / Fingerprint Lock', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: const Text('Quick app authentication with hardware enclave', style: TextStyle(color: Colors.grey, fontSize: 11)),
+                  title: const Text('Fingerprint / Biometric Sign-In', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  subtitle: const Text('Use your thumbprint instead of typing your password on login', style: TextStyle(color: Colors.grey, fontSize: 11)),
                   activeColor: PayNoraColors.brandSecondary,
                   value: _biometricsEnabled,
-                  onChanged: (val) => setState(() => _biometricsEnabled = val),
+                  onChanged: _toggleBiometricLogin,
                 ),
               ],
             ),

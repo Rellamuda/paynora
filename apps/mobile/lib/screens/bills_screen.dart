@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
+import '../services/receipt_pdf_service.dart';
 import '../theme/design_tokens.dart';
 
 /// Bills & Utilities (Nigeria Only): Airtime, Mobile Data, and Electricity tokens.
@@ -56,6 +57,17 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
   final _dataPhone = TextEditingController();
   List<dynamic> _plans = [];
   Map<String, dynamic>? _selectedPlan;
+  String _dataCategory = 'All';
+  static const List<String> _dataCategories = [
+    'All',
+    'Hot',
+    'Daily',
+    'Weekly',
+    'Monthly',
+    'Night',
+    'Broadband',
+    'XtraValue',
+  ];
 
   // Electricity (Live utility validation — no hardcoded mock names)
   List<dynamic> _discos = [];
@@ -558,7 +570,59 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
                     ],
                   ),
                 )),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      final ref = rows.firstWhere((r) => r[0] == 'Reference', orElse: () => ['Reference', 'SM_BILL'])[1];
+                      final amt = rows.firstWhere((r) => r[0] == 'Amount', orElse: () => ['Amount', ''])[1];
+                      ReceiptPdfService.shareReceiptPdf(
+                        title: title,
+                        amountDisplay: amt,
+                        statusLabel: 'SUCCESSFUL',
+                        reference: ref,
+                        rows: rows,
+                        token: token,
+                      );
+                    },
+                    icon: const Icon(Icons.share_rounded, size: 17, color: PayNoraColors.brandSecondary),
+                    label: const Text('Send PDF', style: TextStyle(fontWeight: FontWeight.w800, color: PayNoraColors.brandSecondary)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: const BorderSide(color: PayNoraColors.brandSecondary),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      final ref = rows.firstWhere((r) => r[0] == 'Reference', orElse: () => ['Reference', 'SM_BILL'])[1];
+                      final amt = rows.firstWhere((r) => r[0] == 'Amount', orElse: () => ['Amount', ''])[1];
+                      ReceiptPdfService.printReceiptPdf(
+                        title: title,
+                        amountDisplay: amt,
+                        statusLabel: 'SUCCESSFUL',
+                        reference: ref,
+                        rows: rows,
+                        token: token,
+                      );
+                    },
+                    icon: const Icon(Icons.print_rounded, size: 17, color: PayNoraColors.brandPrimary),
+                    label: const Text('Print Receipt', style: TextStyle(fontWeight: FontWeight.w800, color: PayNoraColors.brandPrimary)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: const BorderSide(color: PayNoraColors.brandPrimary),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
               height: 50,
@@ -760,7 +824,7 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
       );
 
   Widget _airtimeTab(bool isDark) {
-    final quickAmounts = ['200', '500', '1000', '2000', '5000'];
+    final quickAmounts = ['50', '100', '200', '500', '1000', '2000'];
 
     return ListView(padding: const EdgeInsets.all(20), children: [
       _card(isDark, [
@@ -856,34 +920,103 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
       if (_dataOperator != null)
         _card(isDark, [
           _label('CHOOSE ${_dataOperator!} DATA BUNDLE'),
-          if (_plans.isEmpty) const LinearProgressIndicator(),
-          ..._plans.map((p) {
-            final active = _selectedPlan?['id'] == p['id'];
-            return GestureDetector(
-              onTap: () => setState(() => _selectedPlan = Map<String, dynamic>.from(p as Map)),
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: active ? PayNoraColors.brandSecondary : (isDark ? PayNoraColors.darkBorder : PayNoraColors.lightBorder),
-                    width: active ? 2 : 1,
+          if (_plans.isEmpty)
+            const LinearProgressIndicator()
+          else ...[
+            SizedBox(
+              height: 38,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _dataCategories.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, idx) {
+                  final cat = _dataCategories[idx];
+                  final selected = _dataCategory == cat;
+                  return ChoiceChip(
+                    label: Text(
+                      cat == 'Hot' ? '🔥 Hot' : cat,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+                      ),
+                    ),
+                    selected: selected,
+                    selectedColor: PayNoraColors.brandSecondary,
+                    backgroundColor: isDark ? PayNoraColors.darkCardSubtle : PayNoraColors.lightCardSubtle,
+                    onSelected: (_) => setState(() => _dataCategory = cat),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+            ...(() {
+              final filtered = _plans.where((p) {
+                if (_dataCategory == 'All') return true;
+                if (_dataCategory == 'Hot') return p['is_hot'] == true;
+                final pCat = (p['category'] ?? '').toString().toLowerCase();
+                return pCat == _dataCategory.toLowerCase();
+              }).toList();
+              if (filtered.isEmpty) {
+                return [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Center(
+                      child: Text(
+                        'No $_dataCategory plans available for $_dataOperator right now. Tap "All" to view every plan.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                    ),
                   ),
-                ),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${p['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      if ((p['validity'] ?? '').toString().isNotEmpty)
-                        Text('${p['validity']}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                ];
+              }
+              return filtered.map((p) {
+                final active = _selectedPlan?['id'] == p['id'];
+                final catBadge = (p['category'] ?? '').toString();
+                return GestureDetector(
+                  onTap: () => setState(() => _selectedPlan = Map<String, dynamic>.from(p as Map)),
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: active ? PayNoraColors.brandSecondary : (isDark ? PayNoraColors.darkBorder : PayNoraColors.lightBorder),
+                        width: active ? 2 : 1,
+                      ),
+                    ),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('${p['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              if (catBadge.isNotEmpty)
+                                Container(
+                                  margin: const EdgeInsets.only(right: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: PayNoraColors.brandSecondary.withOpacity(0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(catBadge,
+                                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: PayNoraColors.brandSecondary)),
+                                ),
+                              if ((p['validity'] ?? '').toString().isNotEmpty)
+                                Text('${p['validity']}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                            ],
+                          ),
+                        ]),
+                      ),
+                      Text('$_symbol${p['amount']}', style: const TextStyle(fontWeight: FontWeight.w900)),
                     ]),
                   ),
-                  Text('$_symbol${p['amount']}', style: const TextStyle(fontWeight: FontWeight.w900)),
-                ]),
-              ),
-            );
-          }),
+                );
+              }).toList();
+            })(),
+          ],
         ]),
       _payButton(
         _selectedPlan == null ? 'Enter Phone to Load Data Plans' : 'Buy ${_selectedPlan!['allowance']} for $_symbol${_selectedPlan!['amount']}',

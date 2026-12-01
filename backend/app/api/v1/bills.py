@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from decimal import Decimal
+from datetime import datetime, timezone
 import uuid
 import random
 import re
@@ -265,6 +266,32 @@ async def _resolve_network(phone: str, user_selected: Optional[str]) -> Dict[str
 # ---------------------------------------------------------------------------
 # Data plans (live Flutterwave catalogue with fallback)
 # ---------------------------------------------------------------------------
+def _classify_data_plan(name: str, validity: str = "", amount: Decimal = Decimal("0")) -> tuple[str, bool]:
+    """Categorize Nigerian data plans like OPay / Airtel (Daily, Weekly, Monthly, Night, Broadband, XtraValue, Hot)."""
+    text = f"{name} {validity}".lower()
+    if any(k in text for k in ("xtravalue", "xtra value", "talk", "voice", "combo", "xtradata")):
+        cat = "XtraValue"
+    elif any(k in text for k in ("broadband", "mifi", "router", "hynet", "5g", "home", "unlimited", "hy-net", "fiber")):
+        cat = "Broadband"
+    elif any(k in text for k in ("night", "weekend", "social", "tiktok", "youtube", "instagram", "whatsapp", "opera", "streaming", "binge")):
+        cat = "Night"
+    elif any(k in text for k in ("monthly", "30 day", "30-day", "30days", "60 day", "90 day", "yearly", "annual", "365", "month")):
+        cat = "Monthly"
+    elif any(k in text for k in ("weekly", "7 day", "7-day", "7days", "14 day", "14-day", "2 week", "week")):
+        cat = "Weekly"
+    elif any(k in text for k in ("daily", "1 day", "1-day", "2 day", "2-day", "3 day", "3-day", "24hr", "24 hr", "day")):
+        cat = "Daily"
+    else:
+        if amount <= Decimal("800"):
+            cat = "Daily"
+        elif amount <= Decimal("2000"):
+            cat = "Weekly"
+        else:
+            cat = "Monthly"
+    is_hot = amount in (Decimal("500"), Decimal("600"), Decimal("1000"), Decimal("1500"), Decimal("2000"), Decimal("2500"), Decimal("3000"), Decimal("3500")) or ("hot" in text) or ("mega" in text) or ("awoof" in text)
+    return cat, is_hot
+
+
 async def _live_data_plans(operator_code: str) -> List[Dict[str, Any]]:
     if not settings.FLW_SECRET_KEY:
         return []
@@ -295,11 +322,15 @@ async def _live_data_plans(operator_code: str) -> List[Dict[str, Any]]:
             continue
         plan_id = f"flw_{item.get('item_code')}"
         _DATA_CATALOG_CACHE[plan_id] = item
+        validity_str = item.get("validity_period") and f"{item['validity_period']} days" or ""
+        plan_cat, is_hot = _classify_data_plan(name, validity_str, amount)
         plans.append({
             "id": plan_id,
             "name": name,
             "allowance": name.replace(op, "").strip() or name,
-            "validity": item.get("validity_period") and f"{item['validity_period']} days" or "",
+            "validity": validity_str,
+            "category": plan_cat,
+            "is_hot": is_hot,
             "amount": f"{amount:.2f}",
             "currency": "NGN",
             "live": True,
@@ -310,11 +341,21 @@ async def _live_data_plans(operator_code: str) -> List[Dict[str, Any]]:
 
 def _fallback_data_plans(operator_code: str) -> List[Dict[str, Any]]:
     op = operator_code.upper()
-    return [
-        {"id": f"{op.lower()}_{pid}", "name": f"{op} {label}", "allowance": allow, "validity": validity,
-         "amount": price, "currency": "NGN", "live": False}
-        for (pid, label, allow, validity), price in zip(_FALLBACK_PLAN_SPECS, _FALLBACK_PLAN_PRICES)
-    ]
+    out = []
+    for (pid, label, allow, validity), price in zip(_FALLBACK_PLAN_SPECS, _FALLBACK_PLAN_PRICES):
+        plan_cat, is_hot = _classify_data_plan(label, validity, Decimal(price))
+        out.append({
+            "id": f"{op.lower()}_{pid}",
+            "name": f"{op} {label}",
+            "allowance": allow,
+            "validity": validity,
+            "category": plan_cat,
+            "is_hot": is_hot,
+            "amount": price,
+            "currency": "NGN",
+            "live": False,
+        })
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -423,6 +464,7 @@ async def purchase_airtime(payload: AirtimePurchaseRequest, current_user: dict =
         "live_provider": flw_res is not None,
         "reversible": False,
         "reversed": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
         "message": f"{net['operator_name']} airtime of ₦{amount:.2f} sent to {payload.phone_number}.",
     }
     AIRTIME_TRANSACTIONS[tx_id] = record
@@ -478,6 +520,7 @@ async def purchase_data_bundle(payload: DataBundlePurchaseRequest, current_user:
         "live_provider": flw_res is not None,
         "reversible": False,
         "reversed": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
         "message": f"{net['operator_name']} data bundle activated on {payload.phone_number}.",
     }
     AIRTIME_TRANSACTIONS[tx_id] = record
@@ -540,6 +583,7 @@ async def purchase_electricity(payload: ElectricityPaymentRequest, current_user:
         "live_provider": flw_res is not None,
         "reversible": False,
         "reversed": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
         "message": f"Electricity payment of ₦{amount:.2f} to {verified['disco_name']} for {verified['customer_name']}.",
     }
     AIRTIME_TRANSACTIONS[tx_id] = record

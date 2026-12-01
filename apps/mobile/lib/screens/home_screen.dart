@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
+import '../services/receipt_pdf_service.dart';
 import '../theme/design_tokens.dart';
 import 'send_screen.dart';
 import 'local_transfer_screen.dart';
@@ -157,7 +158,81 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        final ref = '${tx['transfer_id'] ?? 'trf_001'}';
+                        final amt = '${tx['source_currency'] ?? 'NGN'} ${tx['source_amount'] ?? '0.00'}';
+                        final rows = <List<String>>[
+                          ['Reference', ref],
+                          ['Recipient / Service', '${tx['recipient_name'] ?? 'Recipient'}'],
+                          if ((tx['recipient_account'] ?? '').toString().isNotEmpty)
+                            ['Account / Number', '${tx['recipient_account']}'],
+                          ['Amount', amt],
+                          ['Fee', '${tx['estimated_fee'] ?? '0.00'} ${tx['source_currency'] ?? 'NGN'}'],
+                          ['Clearing Rail', '${tx['rail'] ?? 'SendMoni Instant Rail'}'],
+                          ['Status', '${tx['state'] ?? 'COMPLETED'}'],
+                        ];
+                        ReceiptPdfService.shareReceiptPdf(
+                          title: 'SendMoni Transaction Receipt',
+                          amountDisplay: amt,
+                          statusLabel: '${tx['state'] ?? 'COMPLETED'}',
+                          reference: ref,
+                          rows: rows,
+                          token: tx['token']?.toString(),
+                          dateText: tx['created_at']?.toString(),
+                        );
+                      },
+                      icon: const Icon(Icons.share_rounded, size: 17, color: PayNoraColors.brandSecondary),
+                      label: const Text('Send PDF', style: TextStyle(fontWeight: FontWeight.w800, color: PayNoraColors.brandSecondary)),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        side: const BorderSide(color: PayNoraColors.brandSecondary),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        final ref = '${tx['transfer_id'] ?? 'trf_001'}';
+                        final amt = '${tx['source_currency'] ?? 'NGN'} ${tx['source_amount'] ?? '0.00'}';
+                        final rows = <List<String>>[
+                          ['Reference', ref],
+                          ['Recipient / Service', '${tx['recipient_name'] ?? 'Recipient'}'],
+                          if ((tx['recipient_account'] ?? '').toString().isNotEmpty)
+                            ['Account / Number', '${tx['recipient_account']}'],
+                          ['Amount', amt],
+                          ['Fee', '${tx['estimated_fee'] ?? '0.00'} ${tx['source_currency'] ?? 'NGN'}'],
+                          ['Clearing Rail', '${tx['rail'] ?? 'SendMoni Instant Rail'}'],
+                          ['Status', '${tx['state'] ?? 'COMPLETED'}'],
+                        ];
+                        ReceiptPdfService.printReceiptPdf(
+                          title: 'SendMoni Transaction Receipt',
+                          amountDisplay: amt,
+                          statusLabel: '${tx['state'] ?? 'COMPLETED'}',
+                          reference: ref,
+                          rows: rows,
+                          token: tx['token']?.toString(),
+                          dateText: tx['created_at']?.toString(),
+                        );
+                      },
+                      icon: const Icon(Icons.print_rounded, size: 17, color: PayNoraColors.brandPrimary),
+                      label: const Text('Print Receipt', style: TextStyle(fontWeight: FontWeight.w800, color: PayNoraColors.brandPrimary)),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        side: const BorderSide(color: PayNoraColors.brandPrimary),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(

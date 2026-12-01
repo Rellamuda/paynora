@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:local_auth/local_auth.dart';
 import '../services/api_service.dart';
 import '../theme/design_tokens.dart';
 import '../main.dart';
@@ -18,6 +19,8 @@ typedef AuthScreen = LoginScreen;
 
 class _LoginScreenState extends State<LoginScreen> {
   final ApiService _api = ApiService();
+  final LocalAuthentication _localAuth = LocalAuthentication();
+  bool _biometricReady = false;
 
   // Tab State: false = Sign In, true = Create Account
   late bool _isSignUp;
@@ -107,12 +110,56 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _loadSavedCredentials() async {
     try {
       final creds = await _api.getSavedCredentials();
+      final bioReady = await _api.isBiometricEnabled();
       if (!mounted) return;
       if ((creds['email'] ?? '').isNotEmpty) {
         _loginEmailCtrl.text = creds['email']!;
       }
       _loginPassCtrl.clear();
+      setState(() => _biometricReady = bioReady);
     } catch (_) {}
+  }
+
+  Future<void> _handleBiometricLogin() async {
+    setState(() {
+      _errorMessage = null;
+      _successMessage = null;
+    });
+    try {
+      final didAuth = await _localAuth.authenticate(
+        localizedReason: 'Scan your fingerprint to sign in to SendMoni',
+        options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+      );
+      if (!didAuth) return;
+
+      setState(() => _loading = true);
+      final bioCreds = await _api.getBiometricCredentials();
+      final email = (bioCreds['email'] ?? '').trim();
+      final password = (bioCreds['password'] ?? '').trim();
+      if (email.isEmpty || password.isEmpty) {
+        setState(() {
+          _biometricReady = false;
+          _errorMessage = 'Please sign in with your password once and re-enable Fingerprint Sign-In in Vault.';
+        });
+        return;
+      }
+      await _api.login(email.toLowerCase(), password);
+      if (mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const MainNavigationShell()),
+          (route) => false,
+        );
+      }
+    } catch (e) {
+      String msg = 'Fingerprint sign-in failed. Please enter your password.';
+      try {
+        final d = (e as dynamic).response?.data?['detail'];
+        if (d != null) msg = '$d';
+      } catch (_) {}
+      if (mounted) setState(() => _errorMessage = msg);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -719,6 +766,20 @@ class _LoginScreenState extends State<LoginScreen> {
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
               : const Text('Sign In to Account →', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         ),
+        if (_biometricReady) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: PayNoraColors.brandSecondary,
+              side: const BorderSide(color: PayNoraColors.brandSecondary, width: 1.5),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: _loading ? null : _handleBiometricLogin,
+            icon: const Icon(Icons.fingerprint_rounded, size: 24),
+            label: const Text('Sign In with Fingerprint', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          ),
+        ],
       ],
     );
   }

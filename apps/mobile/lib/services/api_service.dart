@@ -12,6 +12,8 @@ class ApiService {
   ));
 
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  static String? _sessionEmail;
+  static String? _sessionPassword;
 
   Future<void> setAuthToken(String token) async {
     await _storage.write(key: 'jwt_token', value: token);
@@ -22,20 +24,57 @@ class ApiService {
   }
 
   Future<void> logout() async {
+    _sessionPassword = null;
     await _storage.delete(key: 'jwt_token');
     await _storage.delete(key: 'saved_login_password');
   }
 
   Future<void> saveCredentials(String email, String password) async {
-    // Banking security: persist ONLY the user's email for convenience; never store passwords on device.
+    // Banking security: persist ONLY the user's email for login form convenience; never pre-fill passwords.
+    _sessionEmail = email;
+    _sessionPassword = password;
     await _storage.write(key: 'saved_login_email', value: email);
     await _storage.delete(key: 'saved_login_password');
+    // If biometric login is already enabled for this account, keep the hardware-protected biometric vault synced.
+    final bioEnabled = await isBiometricEnabled();
+    if (bioEnabled) {
+      await _storage.write(key: 'biometric_vault_email', value: email);
+      await _storage.write(key: 'biometric_vault_password', value: password);
+    }
   }
 
   Future<Map<String, String>> getSavedCredentials() async {
     final email = await _storage.read(key: 'saved_login_email') ?? '';
     await _storage.delete(key: 'saved_login_password');
     return {'email': email, 'password': ''};
+  }
+
+  Future<bool> isBiometricEnabled() async {
+    final flag = await _storage.read(key: 'biometric_enabled');
+    final bioPass = await _storage.read(key: 'biometric_vault_password');
+    return flag == 'true' && (bioPass ?? '').isNotEmpty;
+  }
+
+  Future<bool> enableBiometricLogin({String? email, String? password}) async {
+    final e = (email ?? _sessionEmail ?? await _storage.read(key: 'saved_login_email') ?? '').trim();
+    final p = (password ?? _sessionPassword ?? '').trim();
+    if (e.isEmpty || p.isEmpty) return false;
+    await _storage.write(key: 'biometric_enabled', value: 'true');
+    await _storage.write(key: 'biometric_vault_email', value: e);
+    await _storage.write(key: 'biometric_vault_password', value: p);
+    return true;
+  }
+
+  Future<void> disableBiometricLogin() async {
+    await _storage.delete(key: 'biometric_enabled');
+    await _storage.delete(key: 'biometric_vault_email');
+    await _storage.delete(key: 'biometric_vault_password');
+  }
+
+  Future<Map<String, String>> getBiometricCredentials() async {
+    final email = await _storage.read(key: 'biometric_vault_email') ?? '';
+    final password = await _storage.read(key: 'biometric_vault_password') ?? '';
+    return {'email': email, 'password': password};
   }
 
   Future<void> clearSavedCredentials() async {

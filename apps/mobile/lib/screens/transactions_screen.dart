@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/receipt_pdf_service.dart';
 import '../theme/design_tokens.dart';
 
 class TransactionsScreen extends StatefulWidget {
@@ -15,48 +16,6 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   bool _loading = true;
   String _filter = 'ALL'; // 'ALL', 'COMPLETED', 'PENDING'
   String _searchQuery = '';
-
-  final List<Map<String, dynamic>> _mockTransfers = [
-    {
-      'transfer_id': 'trf_08d31befd3c1',
-      'idempotency_key': 'idemp_live_839210',
-      'source_currency': 'NGN',
-      'source_amount': '100,000.00',
-      'destination_currency': 'GBP',
-      'destination_amount': '52.00',
-      'recipient_name': 'Mike Okafor',
-      'state': 'COMPLETED',
-      'estimated_fee': '500.00',
-      'rail': 'Faster Payments (UK)',
-      'created_at': '2026-10-04 18:30:00'
-    },
-    {
-      'transfer_id': 'trf_a912fc89d02e',
-      'idempotency_key': 'idemp_live_192842',
-      'source_currency': 'GBP',
-      'source_amount': '250.00',
-      'destination_currency': 'NGN',
-      'destination_amount': '480,770.00',
-      'recipient_name': 'John Doe',
-      'state': 'COMPLETED',
-      'estimated_fee': '3.50',
-      'rail': 'NIBSS Instant Payment (NG)',
-      'created_at': '2026-10-04 14:15:00'
-    },
-    {
-      'transfer_id': 'trf_e4b10294c81a',
-      'idempotency_key': 'idemp_live_771829',
-      'source_currency': 'USD',
-      'source_amount': '1,200.00',
-      'destination_currency': 'CAD',
-      'destination_amount': '1,620.00',
-      'recipient_name': 'Emily Watson',
-      'state': 'CLEARING',
-      'estimated_fee': '6.00',
-      'rail': 'Interac / EFT (Canada)',
-      'created_at': '2026-10-05 08:20:00'
-    },
-  ];
 
   @override
   void initState() {
@@ -160,7 +119,81 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                 ),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        final ref = '${tx['transfer_id'] ?? 'trf_001'}';
+                        final amt = '${tx['source_currency'] ?? 'NGN'} ${tx['source_amount'] ?? '0.00'}';
+                        final rows = <List<String>>[
+                          ['Reference', ref],
+                          ['Recipient / Service', '${tx['recipient_name'] ?? 'Recipient'}'],
+                          if ((tx['recipient_account'] ?? '').toString().isNotEmpty)
+                            ['Account / Number', '${tx['recipient_account']}'],
+                          ['Amount', amt],
+                          ['Fee', '${tx['estimated_fee'] ?? '0.00'} ${tx['source_currency'] ?? 'NGN'}'],
+                          ['Clearing Rail', '${tx['rail'] ?? 'SendMoni Instant Rail'}'],
+                          ['Status', '$state'],
+                        ];
+                        ReceiptPdfService.shareReceiptPdf(
+                          title: 'SendMoni Transaction Receipt',
+                          amountDisplay: amt,
+                          statusLabel: '$state',
+                          reference: ref,
+                          rows: rows,
+                          token: tx['token']?.toString(),
+                          dateText: tx['created_at']?.toString(),
+                        );
+                      },
+                      icon: const Icon(Icons.share_rounded, size: 17, color: PayNoraColors.brandSecondary),
+                      label: const Text('Send PDF', style: TextStyle(fontWeight: FontWeight.w800, color: PayNoraColors.brandSecondary)),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        side: const BorderSide(color: PayNoraColors.brandSecondary),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        final ref = '${tx['transfer_id'] ?? 'trf_001'}';
+                        final amt = '${tx['source_currency'] ?? 'NGN'} ${tx['source_amount'] ?? '0.00'}';
+                        final rows = <List<String>>[
+                          ['Reference', ref],
+                          ['Recipient / Service', '${tx['recipient_name'] ?? 'Recipient'}'],
+                          if ((tx['recipient_account'] ?? '').toString().isNotEmpty)
+                            ['Account / Number', '${tx['recipient_account']}'],
+                          ['Amount', amt],
+                          ['Fee', '${tx['estimated_fee'] ?? '0.00'} ${tx['source_currency'] ?? 'NGN'}'],
+                          ['Clearing Rail', '${tx['rail'] ?? 'SendMoni Instant Rail'}'],
+                          ['Status', '$state'],
+                        ];
+                        ReceiptPdfService.printReceiptPdf(
+                          title: 'SendMoni Transaction Receipt',
+                          amountDisplay: amt,
+                          statusLabel: '$state',
+                          reference: ref,
+                          rows: rows,
+                          token: tx['token']?.toString(),
+                          dateText: tx['created_at']?.toString(),
+                        );
+                      },
+                      icon: const Icon(Icons.print_rounded, size: 17, color: PayNoraColors.brandPrimary),
+                      label: const Text('Print Receipt', style: TextStyle(fontWeight: FontWeight.w800, color: PayNoraColors.brandPrimary)),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        side: const BorderSide(color: PayNoraColors.brandPrimary),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
