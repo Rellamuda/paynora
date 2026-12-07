@@ -39,13 +39,21 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 43200  # 30 days for mobile app sessions
 
-    # Payment Gateways (Smart Dual Engine - Loaded from Environment)
+    # Payment Gateways (Smart Multi-Rail Engine - Loaded from Environment)
     PAYSTACK_SECRET_KEY: str = os.getenv("PAYSTACK_SECRET_KEY", "")
     PAYSTACK_PUBLIC_KEY: str = os.getenv("PAYSTACK_PUBLIC_KEY", "")
     FLW_SECRET_KEY: str = os.getenv("FLW_SECRET_KEY", "")
     FLW_PUBLIC_KEY: str = os.getenv("FLW_PUBLIC_KEY", "")
     FLW_ENCRYPTION_KEY: str = os.getenv("FLW_ENCRYPTION_KEY", "")
     FLW_WEBHOOK_HASH: str = os.getenv("FLW_WEBHOOK_HASH", "N7xKp9Qv2Lm8Rt4Yz6Hs1Wc5Jf3Bn0Dx8K")
+
+    # Polaris Bank Open Banking (Vulte / SureGate via OnePipe v2 — T+0 NGN Virtual Accounts & Disbursements)
+    POLARIS_API_KEY: str = os.getenv("POLARIS_API_KEY", "")
+    POLARIS_SECRET_KEY: str = os.getenv("POLARIS_SECRET_KEY", "")
+    POLARIS_BASE_URL: str = os.getenv("POLARIS_BASE_URL", "https://api.openbanking.vulte.ng")
+    POLARIS_MOCK_MODE: str = os.getenv("POLARIS_MOCK_MODE", "Live")  # "Live" | "Inspect"
+    POLARIS_APP_ID: str = os.getenv("POLARIS_APP_ID", "6b1671c41d160fb150d6d36a")
+
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
@@ -61,5 +69,6 @@ class Settings(BaseSettings):
     # Multi-App Webhook Forwarder (comma-separated URLs for Knot, JobHub, Properties & Autos)
     PAYSTACK_FORWARD_URLS: str = os.getenv("PAYSTACK_FORWARD_URLS", "")
     FLW_FORWARD_URLS: str = os.getenv("FLW_FORWARD_URLS", "")
+    POLARIS_FORWARD_URLS: str = os.getenv("POLARIS_FORWARD_URLS", "")
 
 settings = Settings()

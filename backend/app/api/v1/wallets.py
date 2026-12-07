@@ -52,13 +52,13 @@ class VerifyDepositPayload(BaseModel):
     currency: str
 
 class ProvisionVirtualAccountPayload(BaseModel):
-    provider: str = "PAYSTACK"  # PAYSTACK | FLUTTERWAVE
-    preferred_bank: str = "titan-paystack"  # titan-paystack | wema-bank
+    provider: str = "POLARIS"  # POLARIS | PAYSTACK | FLUTTERWAVE
+    preferred_bank: str = "polaris-vulte"  # polaris-vulte | titan-paystack | wema-bank
     bvn: str | None = None
 
 @router.get("/virtual-account")
 async def get_my_virtual_account(current_user: dict = Depends(get_current_user)):
-    """Return the user's assigned real Nigerian bank account number (NUBAN), auto-provisioning via Paystack DVA if available."""
+    """Return the user's assigned real Nigerian bank account number (NUBAN), auto-provisioning via Polaris Bank (T+0) with Paystack failover."""
     from app.providers.virtual_accounts import get_user_virtual_account, provision_virtual_account
     from app.auth.store import persist_users_db
 
@@ -67,8 +67,8 @@ async def get_my_virtual_account(current_user: dict = Depends(get_current_user))
         try:
             res = await provision_virtual_account(
                 user=current_user,
-                preferred_provider="PAYSTACK",
-                preferred_bank="titan-paystack",
+                preferred_provider="POLARIS",
+                preferred_bank="polaris-vulte",
             )
             if res.get("status") == "SUCCESS" and res.get("account_number"):
                 current_user["account_number"] = res["account_number"]
@@ -89,7 +89,7 @@ async def create_my_virtual_account(
     payload: ProvisionVirtualAccountPayload,
     current_user: dict = Depends(get_current_user)
 ):
-    """Provision a real 10-digit Nigerian NUBAN via Paystack (Paystack-Titan / Wema) or Flutterwave."""
+    """Provision a real 10-digit Nigerian NUBAN via Polaris Bank (Vulte T+0), Paystack (Titan / Wema), or Flutterwave."""
     from app.providers.virtual_accounts import provision_virtual_account
     from app.auth.store import persist_users_db
 

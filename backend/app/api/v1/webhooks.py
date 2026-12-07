@@ -65,12 +65,44 @@ def _resolve_user_id_for_flutterwave(data: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _resolve_user_id_for_polaris(payload: Dict[str, Any]) -> Optional[str]:
+    details = payload.get("details") if isinstance(payload.get("details"), dict) else {}
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    tx = payload.get("transaction") if isinstance(payload.get("transaction"), dict) else {}
+    tx_details = tx.get("details") if isinstance(tx.get("details"), dict) else {}
+
+    # 1. Match Dedicated Virtual Account (Polaris NUBAN) owned by SendMoni
+    for candidate in (
+        details.get("account_number"),
+        details.get("cr_account"),
+        details.get("destination_account"),
+        data.get("account_number"),
+        tx_details.get("account_number"),
+        payload.get("account_number"),
+    ):
+        if candidate:
+            from app.providers.virtual_accounts import find_user_id_by_nuban
+            uid = find_user_id_by_nuban(str(candidate))
+            if uid:
+                return uid
+
+    # 2. Match explicit SendMoni customer_ref / meta.user_id
+    for container in (details, data, tx, details.get("meta") or {}, data.get("meta") or {}, tx.get("meta") or {}, payload):
+        if isinstance(container, dict):
+            for key in ("user_id", "customer_ref"):
+                val = str(container.get(key) or "")
+                if val.startswith("usr_"):
+                    return val
+    return None
+
+
 @router.post("/{provider}", status_code=status.HTTP_200_OK)
 async def handle_provider_webhook(
     provider: str,
     request: Request,
     x_webhook_signature: Optional[str] = Header(None, alias="X-Webhook-Signature"),
     x_paystack_signature: Optional[str] = Header(None, alias="x-paystack-signature"),
+    polaris_signature: Optional[str] = Header(None, alias="Signature"),
     x_webhook_id: Optional[str] = Header(None, alias="X-Webhook-ID"),
 ):
     """
@@ -110,6 +142,14 @@ async def handle_provider_webhook(
             if not hmac.compare_digest(incoming_sig, calculated_sig):
                 raise HTTPException(status_code=400, detail="Invalid Paystack signature")
 
+    elif provider_name in ("polaris", "vulte", "onepipe"):
+        from app.providers.polaris import PolarisVulteClient
+        req_ref = str(payload.get("request_ref") or "") if isinstance(payload, dict) else ""
+        incoming_sig = polaris_signature or x_webhook_signature
+        if settings.POLARIS_SECRET_KEY:
+            if not PolarisVulteClient.verify_webhook_signature(req_ref, incoming_sig):
+                raise HTTPException(status_code=400, detail="Invalid Polaris Vulte signature")
+
     # 2. Multi-App Forwarder (non-blocking background fan-out to sibling apps)
     if provider_name == "paystack":
         fwd_urls = _parse_forward_urls(settings.PAYSTACK_FORWARD_URLS)
@@ -126,13 +166,27 @@ async def handle_provider_webhook(
             if verif_hash:
                 fwd_headers["verif-hash"] = verif_hash
             asyncio.create_task(_forward_webhook_to_apps(fwd_urls, body_bytes, fwd_headers))
+    elif provider_name in ("polaris", "vulte", "onepipe"):
+        fwd_urls = _parse_forward_urls(settings.POLARIS_FORWARD_URLS)
+        if fwd_urls:
+            fwd_headers = {"Content-Type": "application/json"}
+            if polaris_signature:
+                fwd_headers["Signature"] = polaris_signature
+            asyncio.create_task(_forward_webhook_to_apps(fwd_urls, body_bytes, fwd_headers))
 
     # 3. Idempotency Check
     from decimal import Decimal
     from app.fees import calculate_nuban_deposit_fee, calculate_net_checkout_credit
 
-    data_obj = payload.get("data") if isinstance(payload, dict) else {}
-    ref_id = (data_obj or {}).get("reference") or (data_obj or {}).get("tx_ref") or (data_obj or {}).get("id")
+    data_obj = payload.get("data") if isinstance(payload, dict) and isinstance(payload.get("data"), dict) else {}
+    details_obj = payload.get("details") if isinstance(payload, dict) and isinstance(payload.get("details"), dict) else {}
+    ref_id = (
+        data_obj.get("reference")
+        or data_obj.get("tx_ref")
+        or data_obj.get("id")
+        or details_obj.get("transaction_ref")
+        or (payload.get("request_ref") if isinstance(payload, dict) else None)
+    )
     webhook_id = x_webhook_id or payload.get("event_id") or (f"{provider_name}_{ref_id}" if ref_id else f"wh_{hashlib.sha256(body_bytes).hexdigest()[:16]}")
     if webhook_id in PROCESSED_WEBHOOKS or (ref_id and f"{provider_name}_{ref_id}" in PROCESSED_WEBHOOKS):
         return {
@@ -213,6 +267,51 @@ async def handle_provider_webhook(
                     )
                 except Exception as e:
                     print(f"Error auto-crediting wallet via Paystack webhook: {e}")
+
+    elif provider_name in ("polaris", "vulte", "onepipe") and isinstance(payload, dict):
+        # Polaris Bank (Vulte / OnePipe) Transaction Notification webhook — instant T+0 NUBAN credit
+        req_type = str(payload.get("request_type") or "").lower()
+        details = details_obj or data_obj or payload
+        tx_type = str(details.get("transaction_type") or details.get("type") or "credit").lower()
+        tx_status = str(details.get("status") or payload.get("status") or "successful").lower()
+        is_credit = tx_type in ("credit", "cr", "inflow", "deposit", "") and req_type != "disburse"
+        is_ok = tx_status in ("successful", "success", "completed", "00", "")
+
+        if is_credit and is_ok:
+            user_id = _resolve_user_id_for_polaris(payload)
+            raw_amt = details.get("amount")
+            if raw_amt is None and isinstance(payload.get("transaction"), dict):
+                raw_amt = payload["transaction"].get("amount")
+            # OnePipe v2 / Vulte amounts are in kobo (minor units)
+            gross = Decimal(str(raw_amt or 0)) / Decimal("100")
+            prov_fee = Decimal(str(details.get("fee") or 0)) / Decimal("100")
+            currency = str(details.get("currency") or "NGN").upper()
+            fee = calculate_nuban_deposit_fee(gross, currency, prov_fee)
+            net_credit = max(Decimal("0.00"), gross - fee)
+            amount = f"{net_credit:.2f}"
+            if user_id and net_credit > Decimal("0"):
+                try:
+                    WalletEngine.fund_wallet(user_id, currency, amount)
+                    credited_user_id = user_id
+                    if ref_id:
+                        PROCESSED_WEBHOOKS[f"{provider_name}_{ref_id}"] = {"status": "PROCESSED"}
+                    from app.notifications.service import NotificationService
+                    NotificationService.dispatch(
+                        user_id=user_id,
+                        title="Bank Transfer Received",
+                        message=f"Your {currency} wallet has been credited with {currency} {amount} via Polaris Bank (gross {currency} {gross:.2f}, fee {currency} {fee:.2f}).",
+                        notification_type="CREDIT_ALERT",
+                        data={
+                            "amount": amount,
+                            "gross_amount": f"{gross:.2f}",
+                            "fee": f"{fee:.2f}",
+                            "currency": currency,
+                            "provider": "polaris",
+                            "channel": "polaris_virtual_nuban",
+                        },
+                    )
+                except Exception as e:
+                    print(f"Error auto-crediting wallet via Polaris webhook: {e}")
 
     record = {
         "webhook_id": webhook_id,

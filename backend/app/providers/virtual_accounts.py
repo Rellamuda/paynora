@@ -1,8 +1,9 @@
 """
 Dedicated Virtual Account (NUBAN) Engine for SendMoni.
-Supports both:
-  1. Paystack Dedicated Virtual Accounts (Paystack-Titan / Wema Bank) — primary for Nigeria
-  2. Flutterwave Permanent Virtual Account Numbers (Wema / Sterling / Providus) — failover / secondary
+Supports three NGN virtual account rails with automatic failover:
+  1. Polaris Bank Open Banking (Vulte / SureGate `PolarisVirtual`) — primary for Nigeria (T+0 instant settlement)
+  2. Paystack Dedicated Virtual Accounts (Paystack-Titan / Wema Bank) — automatic failover / secondary
+  3. Flutterwave Permanent Virtual Account Numbers (Wema / Sterling / Providus) — failover / tertiary
 
 Every generated NUBAN is persisted in /data/paynora_state.json so inbound bank transfers
 from OPay, GTBank, Access, Zenith, Kuda, etc. are automatically matched and credited via webhook.
@@ -11,6 +12,7 @@ from typing import Any, Dict, Optional
 import httpx
 
 from app.config import settings
+from app.providers.polaris import PolarisVulteClient
 from app.storage import load_section, save_section
 
 VIRTUAL_ACCOUNTS_DB: Dict[str, Dict[str, Any]] = load_section("virtual_accounts_db", {})
@@ -144,10 +146,14 @@ async def _create_flutterwave_va(user: Dict[str, Any], bvn: Optional[str] = None
         }
 
 
+async def _create_polaris_va(user: Dict[str, Any], bvn: Optional[str] = None) -> Dict[str, Any]:
+    return await PolarisVulteClient.open_virtual_account(user=user, bvn=bvn)
+
+
 async def provision_virtual_account(
     user: Dict[str, Any],
-    preferred_provider: str = "PAYSTACK",
-    preferred_bank: str = "titan-paystack",
+    preferred_provider: str = "POLARIS",
+    preferred_bank: str = "polaris-vulte",
     bvn: Optional[str] = None,
 ) -> Dict[str, Any]:
     user_id = user["user_id"]
@@ -155,15 +161,35 @@ async def provision_virtual_account(
     if existing and existing.get("account_number"):
         return existing
 
-    prov = (preferred_provider or "PAYSTACK").upper()
-    if prov == "FLUTTERWAVE":
-        res = await _create_flutterwave_va(user, bvn=bvn)
+    prov = (preferred_provider or "POLARIS").upper()
+    paystack_bank = preferred_bank if preferred_bank in ("titan-paystack", "wema-bank") else "titan-paystack"
+
+    if prov == "POLARIS":
+        res = await _create_polaris_va(user, bvn=bvn)
         if res.get("status") != "SUCCESS" and settings.PAYSTACK_SECRET_KEY:
-            fallback = await _create_paystack_dva(user, preferred_bank=preferred_bank)
+            fallback = await _create_paystack_dva(user, preferred_bank=paystack_bank)
+            if fallback.get("status") == "SUCCESS":
+                res = fallback
+        if res.get("status") != "SUCCESS" and bvn and settings.FLW_SECRET_KEY:
+            fallback = await _create_flutterwave_va(user, bvn=bvn)
+            if fallback.get("status") == "SUCCESS":
+                res = fallback
+    elif prov == "FLUTTERWAVE":
+        res = await _create_flutterwave_va(user, bvn=bvn)
+        if res.get("status") != "SUCCESS" and PolarisVulteClient.is_configured():
+            fallback = await _create_polaris_va(user, bvn=bvn)
+            if fallback.get("status") == "SUCCESS":
+                res = fallback
+        if res.get("status") != "SUCCESS" and settings.PAYSTACK_SECRET_KEY:
+            fallback = await _create_paystack_dva(user, preferred_bank=paystack_bank)
             if fallback.get("status") == "SUCCESS":
                 res = fallback
     else:
-        res = await _create_paystack_dva(user, preferred_bank=preferred_bank)
+        res = await _create_paystack_dva(user, preferred_bank=paystack_bank)
+        if res.get("status") != "SUCCESS" and PolarisVulteClient.is_configured():
+            fallback = await _create_polaris_va(user, bvn=bvn)
+            if fallback.get("status") == "SUCCESS":
+                res = fallback
         if res.get("status") != "SUCCESS" and bvn and settings.FLW_SECRET_KEY:
             fallback = await _create_flutterwave_va(user, bvn=bvn)
             if fallback.get("status") == "SUCCESS":

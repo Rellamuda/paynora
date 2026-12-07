@@ -244,7 +244,7 @@ class ApiService {
     return res.data;
   }
 
-  // Dedicated Virtual Bank Account (NUBAN via Paystack-Titan / Wema / Flutterwave)
+  // Dedicated Virtual Bank Account (NUBAN via Polaris Bank T+0 / Paystack-Titan / Wema / Flutterwave)
   Future<Map<String, dynamic>> getVirtualAccount() async {
     final headers = await _authHeaders();
     final res = await _dio.get('/wallets/virtual-account', options: Options(headers: headers));
@@ -252,8 +252,8 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> createVirtualAccount({
-    String provider = 'PAYSTACK',
-    String preferredBank = 'titan-paystack',
+    String provider = 'POLARIS',
+    String preferredBank = 'polaris-vulte',
     String? bvn,
   }) async {
     final headers = await _authHeaders();

@@ -67,7 +67,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
 
   void _showProvisionVirtualAccountDialog() {
     final isDark = ThemeNotifier.instance.isDarkMode;
-    String selectedOption = 'PAYSTACK_TITAN';
+    String selectedOption = 'POLARIS';
     final bvnCtrl = TextEditingController();
     bool creating = false;
 
@@ -98,7 +98,8 @@ class _WalletsScreenState extends State<WalletsScreen> {
                 ),
                 dropdownColor: isDark ? PayNoraColors.darkSurface : Colors.white,
                 items: const [
-                  DropdownMenuItem(value: 'PAYSTACK_TITAN', child: Text('Paystack-Titan (Recommended · Best on OPay)')),
+                  DropdownMenuItem(value: 'POLARIS', child: Text('Polaris Bank (Recommended · Instant T+0)')),
+                  DropdownMenuItem(value: 'PAYSTACK_TITAN', child: Text('Paystack-Titan (Failover · Best on OPay)')),
                   DropdownMenuItem(value: 'PAYSTACK_WEMA', child: Text('Wema Bank (via Paystack)')),
                   DropdownMenuItem(value: 'FLUTTERWAVE', child: Text('Flutterwave Permanent Virtual Account')),
                 ],
@@ -131,8 +132,12 @@ class _WalletsScreenState extends State<WalletsScreen> {
                       : () async {
                           setModalState(() => creating = true);
                           try {
-                            final provider = selectedOption == 'FLUTTERWAVE' ? 'FLUTTERWAVE' : 'PAYSTACK';
-                            final bank = selectedOption == 'PAYSTACK_WEMA' ? 'wema-bank' : 'titan-paystack';
+                            final provider = selectedOption == 'POLARIS'
+                                ? 'POLARIS'
+                                : (selectedOption == 'FLUTTERWAVE' ? 'FLUTTERWAVE' : 'PAYSTACK');
+                            final bank = selectedOption == 'POLARIS'
+                                ? 'polaris-vulte'
+                                : (selectedOption == 'PAYSTACK_WEMA' ? 'wema-bank' : 'titan-paystack');
                             final va = await _api.createVirtualAccount(
                               provider: provider,
                               preferredBank: bank,

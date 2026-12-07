@@ -424,16 +424,40 @@ class BankingEngine:
         narration: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Disburse funds directly to recipient bank account using Paystack (for NGN/GHS/ZAR/KES)
-        or Flutterwave Transfer API, with automatic failover.
+        Disburse funds directly to recipient bank account:
+        1. Polaris Bank Open Banking (Vulte `disburse`) — primary for NGN (T+0 pool liquidity).
+        2. Paystack Transfer API — automatic failover for NGN, primary for GHS/ZAR/KES.
+        3. Flutterwave Transfer API — global / multi-currency failover.
         """
+        from app.providers.polaris import PolarisVulteClient
+
         ref = f"payout_{transfer_id}"
         curr = currency.upper()
 
+        is_live_polaris = PolarisVulteClient.is_live()
         is_live_paystack = bool(settings.PAYSTACK_SECRET_KEY and not settings.PAYSTACK_SECRET_KEY.startswith("sk_test_"))
         is_live_flw = bool(settings.FLW_SECRET_KEY and "TEST" not in settings.FLW_SECRET_KEY.upper())
 
         last_error: Optional[str] = None
+
+        # 0. Try Polaris Bank (Vulte) Disburse API as primary for live NGN payouts (T+0)
+        if is_live_polaris and curr == "NGN" and str(account_bank).isdigit():
+            try:
+                polaris_res = await PolarisVulteClient.disburse(
+                    transfer_id=transfer_id,
+                    account_bank=str(account_bank),
+                    account_number=account_number,
+                    amount=amount,
+                    recipient_name=recipient_name,
+                    narration=narration,
+                )
+                if polaris_res.get("status") == "SUCCESS":
+                    return polaris_res
+                last_error = str(polaris_res.get("message") or "Polaris Bank disbursement failed")
+                print(f"[BankingEngine] Polaris transfer attempt failed, failing over: {last_error}")
+            except Exception as e:
+                last_error = f"Polaris transfer error: {e}"
+                print(f"[BankingEngine] Polaris transfer attempt failed, failing over: {e}")
 
         # 1. Try Paystack Transfer API for NGN / GHS / ZAR / KES when live key is configured
         if is_live_paystack and curr in ("NGN", "GHS", "ZAR", "KES") and account_bank.isdigit():
@@ -525,7 +549,7 @@ class BankingEngine:
                 print(f"[BankingEngine] Flutterwave transfer network notice: {e}")
 
         # Never silently fake a SANDBOX success when live payment keys are configured
-        if is_live_paystack or is_live_flw:
+        if is_live_polaris or is_live_paystack or is_live_flw:
             return {
                 "status": "ERROR",
                 "message": last_error or "Live payout gateway could not complete this bank transfer. Your wallet has not been debited.",
