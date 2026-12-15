@@ -499,22 +499,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Brand Logo Badge
-                  Center(
-                    child: Image.asset(
-                      'assets/logo.png',
-                      width: 72,
-                      height: 72,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.account_balance_wallet_rounded,
-                        color: PayNoraColors.brandSecondary,
-                        size: 56,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
                   // Brand Title
                   Center(
                     child: Text(
