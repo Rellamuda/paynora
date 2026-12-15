@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from decimal import Decimal
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import uuid
 import random
 import re
@@ -30,6 +30,12 @@ from app.providers.bill_lookup import (
     verify_meter,
     get_power_billers,
     flw_configured,
+    vtpass_configured,
+    vtpass_base_url,
+    vtpass_get_headers,
+    vtpass_post_headers,
+    VTPASS_AIRTIME_SERVICES,
+    VTPASS_DATA_SERVICES,
     NG_PREFIX_MAP,
     to_e164,
 )
@@ -192,8 +198,56 @@ def _credit_local_wallet(user_id: str, amount: Decimal) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Flutterwave bill payment
+# VTpass & Flutterwave bill payment
 # ---------------------------------------------------------------------------
+def _vtpass_request_id() -> str:
+    """VTpass requires YYYYMMDDHHII (Africa/Lagos UTC+1) + alphanumeric suffix."""
+    lagos_now = datetime.now(timezone.utc) + timedelta(hours=1)
+    return f"{lagos_now.strftime('%Y%m%d%H%M')}{uuid.uuid4().hex[:8]}"
+
+
+async def _call_vtpass_pay(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """
+    Execute a live bill payment via VTpass /api/pay.
+    Returns normalized provider data on success, {"_error": msg} on rejection, or None when unconfigured.
+    """
+    if not vtpass_configured():
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{vtpass_base_url()}/pay",
+                json=body,
+                headers=vtpass_post_headers(),
+            )
+            data = resp.json()
+        code = str(data.get("code") or "")
+        tx = (data.get("content") or {}).get("transactions") or {}
+        tx_status = str(tx.get("status") or "").lower()
+        if code == "000" and tx_status != "failed":
+            token = (
+                data.get("purchased_code")
+                or data.get("mainToken")
+                or data.get("token")
+                or tx.get("token")
+            )
+            if isinstance(token, str) and token.lower().startswith("token :"):
+                token = token.split(":", 1)[1].strip()
+            return {
+                "provider": "VTPASS",
+                "provider_reference": tx.get("transactionId") or data.get("requestId") or body.get("request_id"),
+                "token": token,
+                "units": data.get("units") or data.get("mainTokenUnits") or "",
+                "raw": data,
+            }
+        msg = str(data.get("response_description") or data.get("message") or "VTpass rejected this bill payment.")
+        if "insufficient" in msg.lower() or "wallet" in msg.lower():
+            msg = "VTpass merchant wallet has insufficient NGN funds to vend this bill. Please top up your VTpass wallet."
+        return {"_error": msg}
+    except Exception as e:
+        return {"_error": f"Could not reach VTpass ({e}). You have not been charged."}
+
+
 async def _call_flw_bills(customer: str, amount: Decimal, biller_type: str, reference: str) -> Optional[Dict[str, Any]]:
     """
     Execute a live bill payment via Flutterwave /v3/bills.
@@ -294,6 +348,58 @@ def _classify_data_plan(name: str, validity: str = "", amount: Decimal = Decimal
 
 
 async def _live_data_plans(operator_code: str) -> List[Dict[str, Any]]:
+    op = operator_code.upper()
+    if vtpass_configured():
+        service_id = VTPASS_DATA_SERVICES.get(op)
+        if service_id:
+            try:
+                async with httpx.AsyncClient(timeout=15.0) as client:
+                    resp = await client.get(
+                        f"{vtpass_base_url()}/service-variations",
+                        params={"serviceID": service_id},
+                        headers=vtpass_get_headers(),
+                    )
+                    data = resp.json()
+                variations = (data.get("content") or {}).get("variations") or (data.get("content") or {}).get("varations") or []
+                plans: List[Dict[str, Any]] = []
+                for item in variations:
+                    var_code = str(item.get("variation_code") or "").strip()
+                    name = str(item.get("name") or var_code).strip()
+                    if not var_code:
+                        continue
+                    try:
+                        amount = Decimal(str(item.get("variation_amount") or 0))
+                    except Exception:
+                        continue
+                    if amount <= 0:
+                        continue
+                    plan_id = f"vtpass_{service_id}_{var_code}"
+                    _DATA_CATALOG_CACHE[plan_id] = {
+                        **item,
+                        "provider": "VTPASS",
+                        "service_id": service_id,
+                        "variation_code": var_code,
+                        "name": name,
+                    }
+                    plan_cat, is_hot = _classify_data_plan(name, "", amount)
+                    plans.append({
+                        "id": plan_id,
+                        "name": name,
+                        "allowance": name.replace(op, "").strip() or name,
+                        "validity": "",
+                        "category": plan_cat,
+                        "is_hot": is_hot,
+                        "amount": f"{amount:.2f}",
+                        "currency": "NGN",
+                        "live": True,
+                        "provider": "VTPASS",
+                    })
+                if plans:
+                    plans.sort(key=lambda p: Decimal(p["amount"]))
+                    return plans
+            except Exception:
+                pass
+
     if not settings.FLW_SECRET_KEY:
         return []
     try:
@@ -308,7 +414,6 @@ async def _live_data_plans(operator_code: str) -> List[Dict[str, Any]]:
         return []
     if data.get("status") != "success":
         return []
-    op = operator_code.upper()
     keys = {"9MOBILE": ("9MOBILE", "ETISALAT")}.get(op, (op,))
     plans = []
     for item in data.get("data") or []:
@@ -445,17 +550,27 @@ async def purchase_airtime(payload: AirtimePurchaseRequest, current_user: dict =
     local_wallet = _debit_local_wallet(user_id, amount)
     tx_id = f"air_{uuid.uuid4().hex[:10]}"
 
-    flw_res = await _call_flw_bills(payload.phone_number, amount, "AIRTIME", tx_id)
-    if flw_res and "_error" in flw_res:
+    if vtpass_configured():
+        provider_res = await _call_vtpass_pay({
+            "request_id": _vtpass_request_id(),
+            "serviceID": VTPASS_AIRTIME_SERVICES[net["operator_code"]],
+            "amount": float(amount),
+            "phone": payload.phone_number,
+        })
+    else:
+        provider_res = await _call_flw_bills(payload.phone_number, amount, "AIRTIME", tx_id)
+
+    if provider_res and "_error" in provider_res:
         _credit_local_wallet(user_id, amount)
-        raise HTTPException(status_code=400, detail=f"{flw_res['_error']} Your wallet has been refunded.")
+        raise HTTPException(status_code=400, detail=f"{provider_res['_error']} Your wallet has been refunded.")
 
     record = {
         "status": "SUCCESSFUL",
         "category": "AIRTIME",
         "transaction_id": tx_id,
         "user_id": user_id,
-        "provider_reference": (flw_res or {}).get("flw_ref", tx_id),
+        "provider": (provider_res or {}).get("provider", "FLUTTERWAVE" if provider_res else "SANDBOX"),
+        "provider_reference": (provider_res or {}).get("provider_reference") or (provider_res or {}).get("flw_ref", tx_id),
         "phone_number": payload.phone_number,
         "operator": net["operator_code"],
         **net,
@@ -464,7 +579,7 @@ async def purchase_airtime(payload: AirtimePurchaseRequest, current_user: dict =
         "total_debited": f"{amount:.2f}",
         "currency": local_wallet["currency"],
         "wallet_balance_after": local_wallet["available_balance"],
-        "live_provider": flw_res is not None,
+        "live_provider": provider_res is not None,
         "reversible": False,
         "reversed": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -486,8 +601,9 @@ async def purchase_data_bundle(payload: DataBundlePurchaseRequest, current_user:
         raise HTTPException(status_code=400, detail="Data bundle amount must be greater than zero.")
 
     net = await _resolve_network(payload.phone_number, payload.operator_code)
+    live_catalog_enabled = vtpass_configured() or flw_configured()
     catalog_item = _DATA_CATALOG_CACHE.get(payload.plan_id)
-    if not catalog_item and flw_configured():
+    if not catalog_item and live_catalog_enabled:
         await _live_data_plans(net["operator_code"])
         catalog_item = _DATA_CATALOG_CACHE.get(payload.plan_id)
     if catalog_item and not any(k in str(catalog_item.get("name", "")).upper()
@@ -496,23 +612,35 @@ async def purchase_data_bundle(payload: DataBundlePurchaseRequest, current_user:
             status_code=409,
             detail=f"This number is on {net['operator_name']}. Please choose a {net['operator_name']} data plan.",
         )
-    if flw_configured() and not catalog_item:
+    if live_catalog_enabled and not catalog_item:
         raise HTTPException(status_code=400, detail="This data plan is no longer available. Please reload the plans.")
 
     local_wallet = _debit_local_wallet(user_id, amount)
     tx_id = f"dat_{uuid.uuid4().hex[:10]}"
-    biller_type = (catalog_item or {}).get("biller_name") or payload.plan_id
-    flw_res = await _call_flw_bills(payload.phone_number, amount, biller_type, tx_id)
-    if flw_res and "_error" in flw_res:
+    if vtpass_configured() and (catalog_item or {}).get("provider") == "VTPASS":
+        provider_res = await _call_vtpass_pay({
+            "request_id": _vtpass_request_id(),
+            "serviceID": catalog_item["service_id"],
+            "billersCode": payload.phone_number,
+            "variation_code": catalog_item["variation_code"],
+            "amount": float(amount),
+            "phone": payload.phone_number,
+        })
+    else:
+        biller_type = (catalog_item or {}).get("biller_name") or payload.plan_id
+        provider_res = await _call_flw_bills(payload.phone_number, amount, biller_type, tx_id)
+
+    if provider_res and "_error" in provider_res:
         _credit_local_wallet(user_id, amount)
-        raise HTTPException(status_code=400, detail=f"{flw_res['_error']} Your wallet has been refunded.")
+        raise HTTPException(status_code=400, detail=f"{provider_res['_error']} Your wallet has been refunded.")
 
     record = {
         "status": "SUCCESSFUL",
         "category": "DATA",
         "transaction_id": tx_id,
         "user_id": user_id,
-        "provider_reference": (flw_res or {}).get("flw_ref", tx_id),
+        "provider": (provider_res or {}).get("provider", "FLUTTERWAVE" if provider_res else "SANDBOX"),
+        "provider_reference": (provider_res or {}).get("provider_reference") or (provider_res or {}).get("flw_ref", tx_id),
         "phone_number": payload.phone_number,
         "operator": net["operator_code"],
         **net,
@@ -522,7 +650,7 @@ async def purchase_data_bundle(payload: DataBundlePurchaseRequest, current_user:
         "total_debited": f"{amount:.2f}",
         "currency": local_wallet["currency"],
         "wallet_balance_after": local_wallet["available_balance"],
-        "live_provider": flw_res is not None,
+        "live_provider": provider_res is not None,
         "reversible": False,
         "reversed": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -553,15 +681,27 @@ async def purchase_electricity(payload: ElectricityPaymentRequest, current_user:
     total_debit = amount + fee
     local_wallet = _debit_local_wallet(user_id, total_debit)
     tx_id = f"pwr_{uuid.uuid4().hex[:10]}"
-    flw_res = await _call_flw_bills(meter, amount, verified["biller_name"], tx_id)
-    if flw_res and "_error" in flw_res:
-        _credit_local_wallet(user_id, total_debit)
-        raise HTTPException(status_code=400, detail=f"{flw_res['_error']} Your wallet has been refunded.")
+    if vtpass_configured() and verified.get("provider") == "VTPASS":
+        phone_for_token = str(current_user.get("phone") or meter)
+        provider_res = await _call_vtpass_pay({
+            "request_id": _vtpass_request_id(),
+            "serviceID": verified["biller_name"],
+            "billersCode": meter,
+            "variation_code": payload.meter_type.lower(),
+            "amount": float(amount),
+            "phone": phone_for_token,
+        })
+    else:
+        provider_res = await _call_flw_bills(meter, amount, verified["biller_name"], tx_id)
 
-    provider_token = (flw_res or {}).get("recharge_token") or (flw_res or {}).get("token") or (flw_res or {}).get("extra")
+    if provider_res and "_error" in provider_res:
+        _credit_local_wallet(user_id, total_debit)
+        raise HTTPException(status_code=400, detail=f"{provider_res['_error']} Your wallet has been refunded.")
+
+    provider_token = (provider_res or {}).get("recharge_token") or (provider_res or {}).get("token") or (provider_res or {}).get("extra")
     if provider_token:
         token_formatted = str(provider_token)
-    elif flw_res is None:
+    elif provider_res is None:
         raw = "".join(str(random.randint(0, 9)) for _ in range(20))
         token_formatted = "-".join(raw[i:i + 4] for i in range(0, 20, 4)) + " (TEST MODE)"
     else:
@@ -572,7 +712,8 @@ async def purchase_electricity(payload: ElectricityPaymentRequest, current_user:
         "category": "ELECTRICITY",
         "transaction_id": tx_id,
         "user_id": user_id,
-        "provider_reference": (flw_res or {}).get("flw_ref", tx_id),
+        "provider": (provider_res or {}).get("provider", "FLUTTERWAVE" if provider_res else "SANDBOX"),
+        "provider_reference": (provider_res or {}).get("provider_reference") or (provider_res or {}).get("flw_ref", tx_id),
         "disco": verified["biller_code"],
         "disco_name": verified["disco_name"],
         "operator": verified["biller_code"],
@@ -588,8 +729,8 @@ async def purchase_electricity(payload: ElectricityPaymentRequest, current_user:
         "currency": local_wallet["currency"],
         "wallet_balance_after": local_wallet["available_balance"],
         "token": token_formatted,
-        "units": (flw_res or {}).get("units", ""),
-        "live_provider": flw_res is not None,
+        "units": (provider_res or {}).get("units", ""),
+        "live_provider": provider_res is not None,
         "reversible": False,
         "reversed": False,
         "created_at": datetime.now(timezone.utc).isoformat(),

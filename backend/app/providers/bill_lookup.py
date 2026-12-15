@@ -271,9 +271,65 @@ async def lookup_mobile_network(phone: str, country_iso: str, operators: List[Di
 
 
 # ---------------------------------------------------------------------------
-# 2. Electricity meter verification via Flutterwave
+# 2. Electricity meter verification (VTpass primary, Flutterwave fallback)
 # ---------------------------------------------------------------------------
 FLW_BASE = "https://api.flutterwave.com/v3"
+
+VTPASS_AIRTIME_SERVICES: Dict[str, str] = {
+    "MTN": "mtn",
+    "AIRTEL": "airtel",
+    "GLO": "glo",
+    "9MOBILE": "etisalat",
+}
+
+VTPASS_DATA_SERVICES: Dict[str, str] = {
+    "MTN": "mtn-data",
+    "AIRTEL": "airtel-data",
+    "GLO": "glo-data",
+    "9MOBILE": "etisalat-data",
+}
+
+VTPASS_DISCOS: List[Dict[str, str]] = [
+    {"code": "IKEDC", "service_id": "ikeja-electric", "name": "Ikeja Electric (IKEDC)"},
+    {"code": "EKEDC", "service_id": "eko-electric", "name": "Eko Electricity (EKEDC)"},
+    {"code": "AEDC", "service_id": "abuja-electric", "name": "Abuja Electricity (AEDC)"},
+    {"code": "IBEDC", "service_id": "ibadan-electric", "name": "Ibadan Electricity (IBEDC)"},
+    {"code": "EEDC", "service_id": "enugu-electric", "name": "Enugu Electricity (EEDC)"},
+    {"code": "PHED", "service_id": "portharcourt-electric", "name": "Port Harcourt Electricity (PHED)"},
+    {"code": "KEDCO", "service_id": "kano-electric", "name": "Kano Electricity (KEDCO)"},
+    {"code": "KAEDCO", "service_id": "kaduna-electric", "name": "Kaduna Electric (KAEDCO)"},
+    {"code": "JED", "service_id": "jos-electric", "name": "Jos Electricity (JED)"},
+    {"code": "BEDC", "service_id": "benin-electric", "name": "Benin Electricity (BEDC)"},
+    {"code": "YEDC", "service_id": "yola-electric", "name": "Yola Electricity (YEDC)"},
+]
+
+
+def vtpass_configured() -> bool:
+    return bool(settings.VTPASS_API_KEY and settings.VTPASS_SECRET_KEY)
+
+
+def vtpass_base_url() -> str:
+    if settings.VTPASS_BASE_URL:
+        return settings.VTPASS_BASE_URL.rstrip("/")
+    if settings.VTPASS_SANDBOX:
+        return "https://sandbox.vtpass.com/api"
+    return "https://vtpass.com/api"
+
+
+def vtpass_get_headers() -> Dict[str, str]:
+    return {
+        "api-key": settings.VTPASS_API_KEY,
+        "public-key": settings.VTPASS_PUBLIC_KEY or settings.VTPASS_SECRET_KEY,
+        "Content-Type": "application/json",
+    }
+
+
+def vtpass_post_headers() -> Dict[str, str]:
+    return {
+        "api-key": settings.VTPASS_API_KEY,
+        "secret-key": settings.VTPASS_SECRET_KEY,
+        "Content-Type": "application/json",
+    }
 
 
 def flw_configured() -> bool:
@@ -286,8 +342,22 @@ def _flw_headers() -> Dict[str, str]:
 
 
 async def get_power_billers(country_iso: str) -> List[Dict[str, Any]]:
-    """Real electricity billers (prepaid & postpaid items) for a country, from Flutterwave."""
+    """Real electricity billers (VTpass DisCos when configured, else Flutterwave)."""
     c = (country_iso or "NG").upper()
+    if vtpass_configured() and c == "NG":
+        return [
+            {
+                "biller_code": d["code"],
+                "item_code": d["service_id"],
+                "biller_name": d["service_id"],
+                "name": d["name"],
+                "short_name": d["code"],
+                "label_name": "Meter Number",
+                "provider": "VTPASS",
+            }
+            for d in VTPASS_DISCOS
+        ]
+
     cache_key = f"power_billers:{c}"
     cached = _cache_get(cache_key)
     if cached is not None:
@@ -354,14 +424,56 @@ async def _validate_one(client: httpx.AsyncClient, biller: Dict[str, Any], meter
     }
 
 
+async def _vtpass_validate_one(
+    client: httpx.AsyncClient,
+    biller: Dict[str, Any],
+    meter: str,
+    meter_type: str,
+    sem: asyncio.Semaphore,
+) -> Optional[Dict[str, Any]]:
+    async with sem:
+        try:
+            resp = await client.post(
+                f"{vtpass_base_url()}/merchant-verify",
+                json={
+                    "billersCode": meter,
+                    "serviceID": biller["item_code"],
+                    "type": (meter_type or "prepaid").lower(),
+                },
+                headers=vtpass_post_headers(),
+            )
+            data = resp.json()
+        except Exception:
+            return None
+    if str(data.get("code") or "") != "000":
+        return None
+    content = data.get("content") or {}
+    if not isinstance(content, dict) or content.get("error"):
+        return None
+    name = str(content.get("Customer_Name") or content.get("customerName") or "").strip()
+    if not name:
+        return None
+    return {
+        "customer_name": name,
+        "address": str(content.get("Address") or content.get("address") or "").strip(),
+        "biller_code": biller["biller_code"],
+        "item_code": biller["item_code"],
+        "biller_name": biller["item_code"],
+        "disco_name": biller["name"],
+        "provider": "VTPASS",
+    }
+
+
 async def verify_meter(meter: str, meter_type: str, country_iso: str, biller_code: Optional[str] = None) -> Dict[str, Any]:
     """
     Find which electricity company owns this meter by validating it against the real billers.
+    Uses VTpass `/merchant-verify` when configured, otherwise Flutterwave `/bill-items/{item_code}/validate`.
     Returns status VALID (with real customer name), NOT_FOUND, or UNAVAILABLE.
     """
     meter = _digits(meter)
     c = (country_iso or "NG").upper()
-    cache_key = f"meter:{c}:{meter_type.upper()}:{meter}:{biller_code or ''}"
+    use_vtpass = vtpass_configured() and c == "NG"
+    cache_key = f"meter:{'vtpass' if use_vtpass else 'flw'}:{c}:{meter_type.upper()}:{meter}:{biller_code or ''}"
     cached = _cache_get(cache_key)
     if cached:
         return cached
@@ -373,13 +485,21 @@ async def verify_meter(meter: str, meter_type: str, country_iso: str, biller_cod
             "message": "Live meter verification is currently unavailable. Please try again shortly.",
         }
 
-    candidates = [b for b in billers if _matches_meter_type(b, meter_type)]
+    candidates = billers if use_vtpass else [b for b in billers if _matches_meter_type(b, meter_type)]
     if biller_code:
-        candidates = [b for b in candidates if b["biller_code"] == biller_code] or candidates
+        bc_upper = biller_code.upper()
+        candidates = [
+            b for b in candidates
+            if str(b.get("biller_code") or "").upper() == bc_upper
+            or str(b.get("item_code") or "").upper() == bc_upper
+        ] or candidates
 
     sem = asyncio.Semaphore(6)
     async with httpx.AsyncClient(timeout=15.0) as client:
-        tasks = [asyncio.create_task(_validate_one(client, b, meter, sem)) for b in candidates]
+        if use_vtpass:
+            tasks = [asyncio.create_task(_vtpass_validate_one(client, b, meter, meter_type, sem)) for b in candidates]
+        else:
+            tasks = [asyncio.create_task(_validate_one(client, b, meter, sem)) for b in candidates]
         found = None
         for fut in asyncio.as_completed(tasks):
             res = await fut

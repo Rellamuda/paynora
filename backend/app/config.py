@@ -66,6 +66,13 @@ class Settings(BaseSettings):
     # Live Biometric KYC & ID Verification (Didit v3)
     DIDIT_API_KEY: str = os.getenv("DIDIT_API_KEY", "")
 
+    # VTpass Dedicated Nigerian VTU & Utility Bills Dispensing (Airtime, Data, Electricity)
+    VTPASS_API_KEY: str = os.getenv("VTPASS_API_KEY", "")
+    VTPASS_PUBLIC_KEY: str = os.getenv("VTPASS_PUBLIC_KEY", "")
+    VTPASS_SECRET_KEY: str = os.getenv("VTPASS_SECRET_KEY", "")
+    VTPASS_BASE_URL: str = os.getenv("VTPASS_BASE_URL", "")
+    VTPASS_SANDBOX: bool = os.getenv("VTPASS_SANDBOX", "false").strip().lower() in ("1", "true", "yes")
+
     # Multi-App Webhook Forwarder (comma-separated URLs for Knot, JobHub, Properties & Autos)
     PAYSTACK_FORWARD_URLS: str = os.getenv("PAYSTACK_FORWARD_URLS", "")
     FLW_FORWARD_URLS: str = os.getenv("FLW_FORWARD_URLS", "")
