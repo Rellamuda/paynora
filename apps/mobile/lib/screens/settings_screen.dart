@@ -806,7 +806,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFDC2626),
                     foregroundColor: Colors.white,
-                    disabledBackgroundColor: const Color(0xFFDC2626).withValues(alpha: 0.6),
+                    disabledBackgroundColor: const Color(0x99DC2626),
                     disabledForegroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 16),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
