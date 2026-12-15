@@ -781,18 +781,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     }
                   },
                 ),
+                const SizedBox(height: 18),
+                const Divider(height: 1),
+                const SizedBox(height: 14),
+                const Text(
+                  'DANGER ZONE',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: Color(0xFFEF4444),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Permanently closes your SendMoni wallets and erases your personal data.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white70 : Colors.black54,
+                  ),
+                ),
                 const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.red.shade600,
-                    side: BorderSide(color: Colors.red.shade400, width: 1.5),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFDC2626),
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: const Color(0xFFDC2626).withValues(alpha: 0.6),
+                    disabledForegroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 16),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    elevation: 0,
                   ),
                   icon: _deleting
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.red))
-                      : const Icon(Icons.delete_forever_rounded, size: 18),
-                  label: const Text('Delete My Account & Personal Data', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.delete_forever_rounded, size: 20),
+                  label: const Text(
+                    'Delete My Account & Personal Data',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, letterSpacing: 0.1),
+                  ),
                   onPressed: _deleting ? null : _confirmDeleteAccount,
                 ),
               ],

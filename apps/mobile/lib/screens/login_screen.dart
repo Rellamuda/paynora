@@ -461,38 +461,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       backgroundColor: isDark ? PayNoraColors.darkBackground : PayNoraColors.lightBackground,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        actions: [
-          // Theme Switcher Button
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: ActionChip(
-              avatar: Icon(
-                isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-                size: 16,
-                color: isDark ? Colors.amber : PayNoraColors.brandPrimary,
-              ),
-              label: Text(
-                isDark ? 'Light' : 'Dark',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: isDark ? Colors.white : PayNoraColors.brandPrimary,
-                ),
-              ),
-              backgroundColor: isDark ? PayNoraColors.darkSurface : Colors.white,
-              side: BorderSide(color: isDark ? PayNoraColors.darkBorder : PayNoraColors.lightBorder),
-              onPressed: () => setState(() => ThemeNotifier.instance.toggleTheme()),
-            ),
-          ),
-        ],
-      ),
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            padding: const EdgeInsets.fromLTRB(24, 36, 24, 24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Column(
