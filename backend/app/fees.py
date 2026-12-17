@@ -30,8 +30,11 @@ def calculate_bank_transfer_fee(amount: Decimal, currency: str) -> Decimal:
     return max(Decimal("1.00"), min(pct_fee, Decimal("50.00")))
 
 
-# 2. Bills & Utilities Fees (Nigeria)
-ELECTRICITY_CONVENIENCE_FEE_NGN = Decimal("100.00")  # Covers Flutterwave N100 DisCo fee
+# 2. Bills & Utilities Fees (Nigeria & International Airtime)
+ELECTRICITY_CONVENIENCE_FEE_NGN = Decimal("100.00")  # Covers DisCo convenience fee
+TV_CONVENIENCE_FEE_NGN = Decimal("100.00")           # Cable TV (DStv/GOtv/StarTimes/Showmax) fee + 1.5% VTpass commission
+EDUCATION_CONVENIENCE_FEE_NGN = Decimal("100.00")    # Exam PIN (WAEC/JAMB) fee + VTpass commission
+INTL_AIRTIME_MARKUP_RATE = Decimal("0.015")          # 1.5% FX margin on top of VTpass 3%-5% wholesale commission
 AIRTIME_FEE_NGN = Decimal("0.00")  # Earned via 1%-3% telco merchant commission
 DATA_FEE_NGN = Decimal("0.00")     # Earned via 1%-3% telco merchant commission
 

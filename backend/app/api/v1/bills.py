@@ -24,10 +24,18 @@ from app.api.v1.auth import get_current_user
 from app.wallets.models import WalletEngine, resolve_local_currency, persist_wallets_db
 from app.storage import load_section, save_section
 from app.config import settings
-from app.fees import ELECTRICITY_CONVENIENCE_FEE_NGN
+from app.fees import (
+    ELECTRICITY_CONVENIENCE_FEE_NGN,
+    TV_CONVENIENCE_FEE_NGN,
+    EDUCATION_CONVENIENCE_FEE_NGN,
+    INTL_AIRTIME_MARKUP_RATE,
+)
 from app.providers.bill_lookup import (
     lookup_mobile_network,
     verify_meter,
+    verify_tv_smartcard,
+    verify_jamb_profile,
+    verify_smile_account,
     get_power_billers,
     flw_configured,
     vtpass_configured,
@@ -36,6 +44,9 @@ from app.providers.bill_lookup import (
     vtpass_post_headers,
     VTPASS_AIRTIME_SERVICES,
     VTPASS_DATA_SERVICES,
+    VTPASS_DATA_SERVICE_LISTS,
+    VTPASS_TV_PROVIDERS,
+    VTPASS_EDU_SERVICES,
     NG_PREFIX_MAP,
     to_e164,
 )
@@ -51,7 +62,13 @@ NG_OPERATORS: List[Dict[str, str]] = [
     {"id": "glo_ng", "name": "Globacom (Glo)", "code": "GLO", "icon": "🟢"},
     {"id": "9mobile_ng", "name": "9mobile", "code": "9MOBILE", "icon": "🟢"},
 ]
+NG_DATA_OPERATORS: List[Dict[str, str]] = [
+    *NG_OPERATORS,
+    {"id": "smile_ng", "name": "Smile 4G LTE (Data & SmileVoice)", "code": "SMILE", "icon": "🟣"},
+    {"id": "spectranet_ng", "name": "Spectranet 4G Broadband", "code": "SPECTRANET", "icon": "🔵"},
+]
 NG_OPERATOR_CODES = {o["code"] for o in NG_OPERATORS}
+NG_DATA_OPERATOR_CODES = {o["code"] for o in NG_DATA_OPERATORS}
 
 # Static NG electricity companies (used only for display / manual selection when live list is unavailable)
 NG_DISCOS: List[Dict[str, str]] = [
@@ -65,6 +82,7 @@ NG_DISCOS: List[Dict[str, str]] = [
     {"code": "KAEDCO", "name": "Kaduna Electric (KAEDCO)"},
     {"code": "JED", "name": "Jos Electricity (JED)"},
     {"code": "BEDC", "name": "Benin Electricity (BEDC)"},
+    {"code": "ABEDC", "name": "Aba Electric (ABEDC)"},
     {"code": "YEDC", "name": "Yola Electricity (YEDC)"},
 ]
 
@@ -113,7 +131,7 @@ def _ng_prefix_operator(phone: str) -> Optional[str]:
 
 
 def _operator_name(code: str) -> str:
-    return next((o["name"] for o in NG_OPERATORS if o["code"] == code), code)
+    return next((o["name"] for o in NG_DATA_OPERATORS if o["code"] == code), code)
 
 
 # ---------------------------------------------------------------------------
@@ -225,18 +243,36 @@ async def _call_vtpass_pay(body: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         tx = (data.get("content") or {}).get("transactions") or {}
         tx_status = str(tx.get("status") or "").lower()
         if code == "000" and tx_status != "failed":
+            cards = data.get("cards") or []
+            tokens_list = data.get("tokens") or []
+            formatted_cards = []
+            if isinstance(cards, list):
+                for c in cards:
+                    if isinstance(c, dict):
+                        pin_v = c.get("Pin") or c.get("pin") or ""
+                        ser_v = c.get("Serial") or c.get("serial") or ""
+                        if pin_v and ser_v:
+                            formatted_cards.append(f"PIN: {pin_v} (Serial: {ser_v})")
+                        elif pin_v:
+                            formatted_cards.append(str(pin_v))
             token = (
-                data.get("purchased_code")
+                ("; ".join(formatted_cards) if formatted_cards else None)
+                or (", ".join(str(t) for t in tokens_list) if isinstance(tokens_list, list) and tokens_list else None)
+                or data.get("Pin")
+                or data.get("purchased_code")
                 or data.get("mainToken")
                 or data.get("token")
                 or tx.get("token")
             )
             if isinstance(token, str) and token.lower().startswith("token :"):
                 token = token.split(":", 1)[1].strip()
+            if isinstance(token, str) and token.lower().startswith("pin :"):
+                token = token.split(":", 1)[1].strip()
             return {
                 "provider": "VTPASS",
                 "provider_reference": tx.get("transactionId") or data.get("requestId") or body.get("request_id"),
                 "token": token,
+                "cards": cards if isinstance(cards, list) else [],
                 "units": data.get("units") or data.get("mainTokenUnits") or "",
                 "raw": data,
             }
@@ -321,10 +357,16 @@ async def _resolve_network(phone: str, user_selected: Optional[str]) -> Dict[str
 # ---------------------------------------------------------------------------
 # Data plans (live Flutterwave catalogue with fallback)
 # ---------------------------------------------------------------------------
-def _classify_data_plan(name: str, validity: str = "", amount: Decimal = Decimal("0")) -> tuple[str, bool]:
-    """Categorize Nigerian data plans like OPay / Airtel (Daily, Weekly, Monthly, Night, Broadband, XtraValue, Hot)."""
-    text = f"{name} {validity}".lower()
-    if any(k in text for k in ("xtravalue", "xtra value", "talk", "voice", "combo", "xtradata")):
+def _classify_data_plan(name: str, validity: str = "", amount: Decimal = Decimal("0"), service_id: str = "") -> tuple[str, bool]:
+    """Categorize Nigerian data plans (SME, SmileVoice, Broadband, Daily, Weekly, Monthly, Night, XtraValue, Hot)."""
+    text = f"{name} {validity} {service_id}".lower()
+    if "sme" in text:
+        cat = "SME"
+    elif "smilevoice" in text:
+        cat = "XtraValue"
+    elif "spectranet" in text:
+        cat = "Broadband"
+    elif any(k in text for k in ("xtravalue", "xtra value", "talk", "voice", "combo", "xtradata")):
         cat = "XtraValue"
     elif any(k in text for k in ("broadband", "mifi", "router", "hynet", "5g", "home", "unlimited", "hy-net", "fiber")):
         cat = "Broadband"
@@ -343,62 +385,64 @@ def _classify_data_plan(name: str, validity: str = "", amount: Decimal = Decimal
             cat = "Weekly"
         else:
             cat = "Monthly"
-    is_hot = amount in (Decimal("500"), Decimal("600"), Decimal("1000"), Decimal("1500"), Decimal("2000"), Decimal("2500"), Decimal("3000"), Decimal("3500")) or ("hot" in text) or ("mega" in text) or ("awoof" in text)
+    is_hot = ("sme" in text) or amount in (Decimal("500"), Decimal("600"), Decimal("1000"), Decimal("1500"), Decimal("2000"), Decimal("2500"), Decimal("3000"), Decimal("3500")) or ("hot" in text) or ("mega" in text) or ("awoof" in text)
     return cat, is_hot
 
 
 async def _live_data_plans(operator_code: str) -> List[Dict[str, Any]]:
     op = operator_code.upper()
     if vtpass_configured():
-        service_id = VTPASS_DATA_SERVICES.get(op)
-        if service_id:
-            try:
-                async with httpx.AsyncClient(timeout=15.0) as client:
-                    resp = await client.get(
-                        f"{vtpass_base_url()}/service-variations",
-                        params={"serviceID": service_id},
-                        headers=vtpass_get_headers(),
-                    )
-                    data = resp.json()
-                variations = (data.get("content") or {}).get("variations") or (data.get("content") or {}).get("varations") or []
-                plans: List[Dict[str, Any]] = []
-                for item in variations:
-                    var_code = str(item.get("variation_code") or "").strip()
-                    name = str(item.get("name") or var_code).strip()
-                    if not var_code:
-                        continue
+        service_ids = VTPASS_DATA_SERVICE_LISTS.get(op) or ([VTPASS_DATA_SERVICES[op]] if op in VTPASS_DATA_SERVICES else [])
+        if service_ids:
+            plans: List[Dict[str, Any]] = []
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                for service_id in service_ids:
                     try:
-                        amount = Decimal(str(item.get("variation_amount") or 0))
+                        resp = await client.get(
+                            f"{vtpass_base_url()}/service-variations",
+                            params={"serviceID": service_id},
+                            headers=vtpass_get_headers(),
+                        )
+                        data = resp.json()
+                        variations = (data.get("content") or {}).get("variations") or (data.get("content") or {}).get("varations") or []
+                        for item in variations:
+                            var_code = str(item.get("variation_code") or "").strip()
+                            name = str(item.get("name") or var_code).strip()
+                            if not var_code:
+                                continue
+                            try:
+                                amount = Decimal(str(item.get("variation_amount") or 0))
+                            except Exception:
+                                continue
+                            if amount <= 0:
+                                continue
+                            plan_id = f"vtpass_{service_id}_{var_code}"
+                            _DATA_CATALOG_CACHE[plan_id] = {
+                                **item,
+                                "provider": "VTPASS",
+                                "service_id": service_id,
+                                "variation_code": var_code,
+                                "name": name,
+                            }
+                            plan_cat, is_hot = _classify_data_plan(name, "", amount, service_id)
+                            plans.append({
+                                "id": plan_id,
+                                "name": name,
+                                "allowance": name.replace(op, "").strip() or name,
+                                "validity": "",
+                                "category": plan_cat,
+                                "is_hot": is_hot,
+                                "amount": f"{amount:.2f}",
+                                "currency": "NGN",
+                                "live": True,
+                                "provider": "VTPASS",
+                                "service_id": service_id,
+                            })
                     except Exception:
                         continue
-                    if amount <= 0:
-                        continue
-                    plan_id = f"vtpass_{service_id}_{var_code}"
-                    _DATA_CATALOG_CACHE[plan_id] = {
-                        **item,
-                        "provider": "VTPASS",
-                        "service_id": service_id,
-                        "variation_code": var_code,
-                        "name": name,
-                    }
-                    plan_cat, is_hot = _classify_data_plan(name, "", amount)
-                    plans.append({
-                        "id": plan_id,
-                        "name": name,
-                        "allowance": name.replace(op, "").strip() or name,
-                        "validity": "",
-                        "category": plan_cat,
-                        "is_hot": is_hot,
-                        "amount": f"{amount:.2f}",
-                        "currency": "NGN",
-                        "live": True,
-                        "provider": "VTPASS",
-                    })
-                if plans:
-                    plans.sort(key=lambda p: Decimal(p["amount"]))
-                    return plans
-            except Exception:
-                pass
+            if plans:
+                plans.sort(key=lambda p: Decimal(p["amount"]))
+                return plans
 
     if not settings.FLW_SECRET_KEY:
         return []
@@ -474,13 +518,13 @@ def bills_availability():
 
 @router.get("/detect-operator")
 async def detect_operator_endpoint(phone: str, country: str = SUPPORTED_COUNTRY):
-    """Detect the CURRENT network of a Nigerian number (live HLR lookup handles ported numbers)."""
+    """Detect the CURRENT network of a Nigerian number (live HLR lookup handles ported numbers + 07020 Smile)."""
     _require_nigeria_request(country)
     digits = re.sub(r"\D", "", phone or "")
     if len(digits) < 10:
         return {"detected": False, "reason": "INCOMPLETE_NUMBER", "message": "Enter the full 11-digit number."}
     _require_nigerian_phone(phone)
-    return await lookup_mobile_network(phone, SUPPORTED_COUNTRY, NG_OPERATORS)
+    return await lookup_mobile_network(phone, SUPPORTED_COUNTRY, NG_DATA_OPERATORS)
 
 
 @router.get("/operators")
@@ -489,11 +533,31 @@ def get_telco_operators(country: str = SUPPORTED_COUNTRY):
     return {"country": SUPPORTED_COUNTRY, "count": len(NG_OPERATORS), "operators": NG_OPERATORS}
 
 
+@router.get("/data-operators")
+def get_data_operators(country: str = SUPPORTED_COUNTRY):
+    _require_nigeria_request(country)
+    return {"country": SUPPORTED_COUNTRY, "count": len(NG_DATA_OPERATORS), "operators": NG_DATA_OPERATORS}
+
+
+class VerifySmileAccountRequest(BaseModel):
+    account_or_phone: str
+
+
+@router.post("/smile/verify")
+async def verify_smile_endpoint(payload: VerifySmileAccountRequest):
+    res = await verify_smile_account(payload.account_or_phone)
+    if res["status"] == "UNAVAILABLE":
+        raise HTTPException(status_code=503, detail=res["message"])
+    if res["status"] != "VALID":
+        raise HTTPException(status_code=404, detail=res["message"])
+    return res
+
+
 @router.get("/data-plans")
 async def get_data_plans(operator_code: str = "MTN", country: str = SUPPORTED_COUNTRY):
     _require_nigeria_request(country)
     op = operator_code.upper()
-    if op not in NG_OPERATOR_CODES:
+    if op not in NG_DATA_OPERATOR_CODES:
         raise HTTPException(status_code=400, detail="Unsupported network.")
     plans = await _live_data_plans(op)
     live = bool(plans)
@@ -594,20 +658,42 @@ async def purchase_airtime(payload: AirtimePurchaseRequest, current_user: dict =
 async def purchase_data_bundle(payload: DataBundlePurchaseRequest, current_user: dict = Depends(get_current_user)):
     _require_nigeria_request(payload.country_iso)
     _require_nigerian_user(current_user)
-    _require_nigerian_phone(payload.phone_number)
+    selected_op = (payload.operator_code or "").strip().upper()
+    is_broadband = selected_op in ("SMILE", "SPECTRANET")
+    raw_digits = re.sub(r"\D", "", payload.phone_number or "")
+    if is_broadband:
+        if len(raw_digits) < 10:
+            raise HTTPException(
+                status_code=400,
+                detail="Enter a valid 10-digit Smile Account ID / 11-digit phone number." if selected_op == "SMILE" else "Enter a valid 11-digit Nigerian phone number to receive the Spectranet PIN.",
+            )
+        net = {
+            "operator_code": selected_op,
+            "operator_name": _operator_name(selected_op),
+            "network_verified": True,
+            "network_method": "BROADBAND_DIRECT",
+            "ported": False,
+            "operator_corrected": False,
+        }
+    else:
+        _require_nigerian_phone(payload.phone_number)
+        net = await _resolve_network(payload.phone_number, payload.operator_code)
     user_id = current_user["user_id"]
     amount = Decimal(payload.amount)
     if amount <= Decimal("0"):
         raise HTTPException(status_code=400, detail="Data bundle amount must be greater than zero.")
 
-    net = await _resolve_network(payload.phone_number, payload.operator_code)
     live_catalog_enabled = vtpass_configured() or flw_configured()
     catalog_item = _DATA_CATALOG_CACHE.get(payload.plan_id)
     if not catalog_item and live_catalog_enabled:
         await _live_data_plans(net["operator_code"])
         catalog_item = _DATA_CATALOG_CACHE.get(payload.plan_id)
-    if catalog_item and not any(k in str(catalog_item.get("name", "")).upper()
-                                for k in ({"9MOBILE": ("9MOBILE", "ETISALAT")}.get(net["operator_code"], (net["operator_code"],)))):
+    allowed_keys = {
+        "9MOBILE": ("9MOBILE", "ETISALAT"),
+        "SMILE": ("SMILE", "MIDNITE", "BUMPAVALUE", "ANYTIME", "GB", "MB"),
+        "SPECTRANET": ("SPECTRANET",),
+    }.get(net["operator_code"], (net["operator_code"],))
+    if catalog_item and not any(k in str(catalog_item.get("name", "")).upper() for k in allowed_keys):
         raise HTTPException(
             status_code=409,
             detail=f"This number is on {net['operator_name']}. Please choose a {net['operator_name']} data plan.",
@@ -615,17 +701,30 @@ async def purchase_data_bundle(payload: DataBundlePurchaseRequest, current_user:
     if live_catalog_enabled and not catalog_item:
         raise HTTPException(status_code=400, detail="This data plan is no longer available. Please reload the plans.")
 
+    billers_code = payload.phone_number
+    if selected_op == "SMILE":
+        if len(raw_digits) == 11 and raw_digits.startswith("07020"):
+            billers_code = "234" + raw_digits[1:]
+        else:
+            billers_code = raw_digits
+    notify_phone = re.sub(r"\D", "", str(current_user.get("phone") or "")) or raw_digits
+    if len(notify_phone) == 10 and not notify_phone.startswith("0"):
+        notify_phone = "08011111111"
+
     local_wallet = _debit_local_wallet(user_id, amount)
     tx_id = f"dat_{uuid.uuid4().hex[:10]}"
     if vtpass_configured() and (catalog_item or {}).get("provider") == "VTPASS":
-        provider_res = await _call_vtpass_pay({
+        vt_body: Dict[str, Any] = {
             "request_id": _vtpass_request_id(),
             "serviceID": catalog_item["service_id"],
-            "billersCode": payload.phone_number,
+            "billersCode": billers_code,
             "variation_code": catalog_item["variation_code"],
             "amount": float(amount),
-            "phone": payload.phone_number,
-        })
+            "phone": payload.phone_number if not is_broadband else notify_phone,
+        }
+        if catalog_item["service_id"] == "spectranet":
+            vt_body["quantity"] = 1
+        provider_res = await _call_vtpass_pay(vt_body)
     else:
         biller_type = (catalog_item or {}).get("biller_name") or payload.plan_id
         provider_res = await _call_flw_bills(payload.phone_number, amount, biller_type, tx_id)
@@ -650,6 +749,8 @@ async def purchase_data_bundle(payload: DataBundlePurchaseRequest, current_user:
         "total_debited": f"{amount:.2f}",
         "currency": local_wallet["currency"],
         "wallet_balance_after": local_wallet["available_balance"],
+        "token": (provider_res or {}).get("token"),
+        "cards": (provider_res or {}).get("cards", []),
         "live_provider": provider_res is not None,
         "reversible": False,
         "reversed": False,
@@ -772,3 +873,671 @@ def convert_airtime_to_cash(payload: AirtimeToCashRequest, current_user: dict = 
         status_code=403,
         detail="Airtime, data, and electricity-to-cash conversion is disabled. Nigerian telcos, DisCos, Paystack, and Flutterwave do not support direct unit-to-cash conversion.",
     )
+
+
+# ===========================================================================
+# 4. Cable TV Subscriptions (DStv, GOtv, StarTimes, Showmax) — Nigeria
+# ===========================================================================
+_TV_IDS = {p["id"] for p in VTPASS_TV_PROVIDERS}
+_FALLBACK_TV_BOUQUETS: Dict[str, List[Dict[str, str]]] = {
+    "dstv": [
+        {"variation_code": "dstv-padi", "name": "DStv Padi", "amount": "4400.00"},
+        {"variation_code": "dstv-yanga", "name": "DStv Yanga", "amount": "6000.00"},
+        {"variation_code": "dstv-confam", "name": "DStv Confam", "amount": "11000.00"},
+        {"variation_code": "dstv79", "name": "DStv Compact", "amount": "19000.00"},
+        {"variation_code": "dstv7", "name": "DStv Compact Plus", "amount": "30000.00"},
+        {"variation_code": "dstv3", "name": "DStv Premium", "amount": "44500.00"},
+    ],
+    "gotv": [
+        {"variation_code": "gotv-smallie", "name": "GOtv Smallie", "amount": "1900.00"},
+        {"variation_code": "gotv-jinja", "name": "GOtv Jinja", "amount": "3900.00"},
+        {"variation_code": "gotv-jolli", "name": "GOtv Jolli", "amount": "5800.00"},
+        {"variation_code": "gotv-max", "name": "GOtv Max", "amount": "8500.00"},
+        {"variation_code": "gotv-supa", "name": "GOtv Supa", "amount": "11400.00"},
+    ],
+    "startimes": [
+        {"variation_code": "nova", "name": "StarTimes Nova (Monthly)", "amount": "1900.00"},
+        {"variation_code": "basic", "name": "StarTimes Basic (Monthly)", "amount": "3700.00"},
+        {"variation_code": "smart", "name": "StarTimes Smart (Monthly)", "amount": "4700.00"},
+        {"variation_code": "classic", "name": "StarTimes Classic (Monthly)", "amount": "5500.00"},
+        {"variation_code": "super", "name": "StarTimes Super (Monthly)", "amount": "9000.00"},
+    ],
+    "showmax": [
+        {"variation_code": "mobile_only", "name": "Showmax Mobile Only (Monthly)", "amount": "1600.00"},
+        {"variation_code": "full", "name": "Showmax Entertainment All Devices", "amount": "3500.00"},
+        {"variation_code": "sports_mobile_only", "name": "Showmax Premier League Mobile", "amount": "3200.00"},
+    ],
+}
+
+
+class VerifyTVSmartcardRequest(BaseModel):
+    service_id: str
+    smartcard_number: str
+
+
+class PurchaseTVSubscriptionRequest(BaseModel):
+    service_id: str
+    smartcard_number: str
+    variation_code: str
+    amount: str
+    subscription_type: str = "change"  # change | renew
+    phone: Optional[str] = None
+    customer_name: Optional[str] = None
+
+
+@router.get("/tv/providers")
+def get_tv_providers():
+    return {"country": SUPPORTED_COUNTRY, "count": len(VTPASS_TV_PROVIDERS), "providers": VTPASS_TV_PROVIDERS}
+
+
+@router.get("/tv/bouquets")
+async def get_tv_bouquets(service_id: str = "dstv"):
+    sid = (service_id or "dstv").strip().lower()
+    if sid not in _TV_IDS:
+        raise HTTPException(status_code=400, detail="Unsupported TV provider. Choose dstv, gotv, startimes, or showmax.")
+    bouquets: List[Dict[str, Any]] = []
+    if vtpass_configured():
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{vtpass_base_url()}/service-variations",
+                    params={"serviceID": sid},
+                    headers=vtpass_get_headers(),
+                )
+                data = resp.json()
+            variations = (data.get("content") or {}).get("variations") or (data.get("content") or {}).get("varations") or []
+            for v in variations:
+                vc = str(v.get("variation_code") or "").strip()
+                nm = str(v.get("name") or vc).strip()
+                if not vc:
+                    continue
+                try:
+                    amt = Decimal(str(v.get("variation_amount") or 0))
+                except Exception:
+                    continue
+                if amt <= 0:
+                    continue
+                bouquets.append({
+                    "id": f"tv_{sid}_{vc}",
+                    "variation_code": vc,
+                    "name": nm,
+                    "amount": f"{amt:.2f}",
+                    "currency": "NGN",
+                    "live": True,
+                })
+        except Exception:
+            pass
+    live = bool(bouquets)
+    if not bouquets:
+        bouquets = [
+            {
+                "id": f"tv_{sid}_{b['variation_code']}",
+                "variation_code": b["variation_code"],
+                "name": b["name"],
+                "amount": b["amount"],
+                "currency": "NGN",
+                "live": False,
+            }
+            for b in _FALLBACK_TV_BOUQUETS.get(sid, [])
+        ]
+    return {"service_id": sid, "live_catalog": live, "count": len(bouquets), "bouquets": bouquets}
+
+
+@router.post("/tv/verify")
+async def verify_tv_account(payload: VerifyTVSmartcardRequest):
+    sid = payload.service_id.strip().lower()
+    if sid not in _TV_IDS:
+        raise HTTPException(status_code=400, detail="Unsupported TV provider.")
+    res = await verify_tv_smartcard(sid, payload.smartcard_number)
+    if res["status"] == "UNAVAILABLE":
+        raise HTTPException(status_code=503, detail=res["message"])
+    if res["status"] != "VALID":
+        raise HTTPException(status_code=404, detail=res["message"])
+    return res
+
+
+@router.post("/tv/pay")
+async def purchase_tv_subscription(payload: PurchaseTVSubscriptionRequest, current_user: dict = Depends(get_current_user)):
+    _require_nigerian_user(current_user)
+    sid = payload.service_id.strip().lower()
+    if sid not in _TV_IDS:
+        raise HTTPException(status_code=400, detail="Unsupported TV provider.")
+    user_id = current_user["user_id"]
+    amount = Decimal(payload.amount)
+    if amount < Decimal("500"):
+        raise HTTPException(status_code=400, detail="Minimum TV subscription amount is ₦500.")
+
+    card = re.sub(r"\D", "", payload.smartcard_number)
+    prov_meta = next(p for p in VTPASS_TV_PROVIDERS if p["id"] == sid)
+    customer_name = (payload.customer_name or "").strip()
+    if prov_meta["requires_smartcard"] and vtpass_configured():
+        verified = await verify_tv_smartcard(sid, card)
+        if verified["status"] == "UNAVAILABLE":
+            raise HTTPException(status_code=503, detail=verified["message"] + " You have not been charged.")
+        if verified["status"] != "VALID":
+            raise HTTPException(status_code=404, detail=verified["message"])
+        customer_name = verified.get("customer_name") or customer_name
+
+    fee = TV_CONVENIENCE_FEE_NGN
+    total_debit = amount + fee
+    local_wallet = _debit_local_wallet(user_id, total_debit)
+    tx_id = f"tv_{uuid.uuid4().hex[:10]}"
+    phone = re.sub(r"\D", "", str(payload.phone or current_user.get("phone") or "08011111111")) or "08011111111"
+
+    provider_res = None
+    if vtpass_configured():
+        vt_body: Dict[str, Any] = {
+            "request_id": _vtpass_request_id(),
+            "serviceID": sid,
+            "billersCode": card,
+            "variation_code": payload.variation_code,
+            "amount": float(amount),
+            "phone": phone,
+        }
+        if sid in ("dstv", "gotv"):
+            vt_body["subscription_type"] = (payload.subscription_type or "change").lower()
+            vt_body["quantity"] = 1
+        provider_res = await _call_vtpass_pay(vt_body)
+        if provider_res and "_error" in provider_res:
+            _credit_local_wallet(user_id, total_debit)
+            raise HTTPException(status_code=400, detail=f"{provider_res['_error']} Your wallet has been refunded.")
+
+    record = {
+        "status": "SUCCESSFUL",
+        "category": "TV",
+        "transaction_id": tx_id,
+        "user_id": user_id,
+        "provider": (provider_res or {}).get("provider", "SANDBOX"),
+        "provider_reference": (provider_res or {}).get("provider_reference", tx_id),
+        "operator": sid.upper(),
+        "operator_name": prov_meta["name"],
+        "phone_number": card,
+        "smartcard_number": card,
+        "variation_code": payload.variation_code,
+        "customer_name": customer_name or "Verified Subscriber",
+        "amount": f"{amount:.2f}",
+        "fee": f"{fee:.2f}",
+        "total_debited": f"{total_debit:.2f}",
+        "currency": local_wallet["currency"],
+        "wallet_balance_after": local_wallet["available_balance"],
+        "token": (provider_res or {}).get("token"),
+        "live_provider": provider_res is not None,
+        "reversible": False,
+        "reversed": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "message": f"{prov_meta['short_name']} subscription (₦{amount:.2f}) activated for {card}.",
+    }
+    AIRTIME_TRANSACTIONS[tx_id] = record
+    persist_bills_db()
+    return record
+
+
+# ===========================================================================
+# 5. Education Exam PINs (WAEC Result, WAEC Registration, JAMB UTME/DE)
+# ===========================================================================
+_EDU_IDS = {s["id"] for s in VTPASS_EDU_SERVICES}
+_FALLBACK_EDU_VARIATIONS: Dict[str, List[Dict[str, str]]] = {
+    "waec": [
+        {"variation_code": "waecdirect", "name": "WAEC Result Checker PIN (WASSCE/GCE)", "amount": "3800.00"},
+    ],
+    "waec-registration": [
+        {"variation_code": "waec-registraion", "name": "WAEC Private Candidate Registration PIN", "amount": "28500.00"},
+    ],
+    "jamb": [
+        {"variation_code": "utme-no-mock", "name": "JAMB UTME PIN (Without Mock)", "amount": "6200.00"},
+        {"variation_code": "utme-mock", "name": "JAMB UTME PIN (With Mock)", "amount": "7700.00"},
+        {"variation_code": "de", "name": "JAMB Direct Entry (DE) PIN", "amount": "5700.00"},
+    ],
+}
+
+
+class VerifyJambProfileRequest(BaseModel):
+    profile_id: str
+    variation_code: str = "utme-no-mock"
+
+
+class PurchaseEducationPinRequest(BaseModel):
+    service_id: str
+    variation_code: str
+    amount: str
+    phone: str
+    profile_id: Optional[str] = None
+    quantity: int = 1
+
+
+@router.get("/education/services")
+def get_education_services():
+    return {"country": SUPPORTED_COUNTRY, "count": len(VTPASS_EDU_SERVICES), "services": VTPASS_EDU_SERVICES}
+
+
+@router.get("/education/variations")
+async def get_education_variations(service_id: str = "waec"):
+    sid = (service_id or "waec").strip().lower()
+    if sid not in _EDU_IDS:
+        raise HTTPException(status_code=400, detail="Unsupported education service. Choose waec, waec-registration, or jamb.")
+    items: List[Dict[str, Any]] = []
+    if vtpass_configured():
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{vtpass_base_url()}/service-variations",
+                    params={"serviceID": sid},
+                    headers=vtpass_get_headers(),
+                )
+                data = resp.json()
+            variations = (data.get("content") or {}).get("variations") or (data.get("content") or {}).get("varations") or []
+            for v in variations:
+                vc = str(v.get("variation_code") or "").strip()
+                nm = str(v.get("name") or vc).strip()
+                if not vc:
+                    continue
+                try:
+                    amt = Decimal(str(v.get("variation_amount") or 0))
+                except Exception:
+                    continue
+                if amt <= 0:
+                    continue
+                items.append({
+                    "id": f"edu_{sid}_{vc}",
+                    "variation_code": vc,
+                    "name": nm,
+                    "amount": f"{amt:.2f}",
+                    "currency": "NGN",
+                    "live": True,
+                })
+        except Exception:
+            pass
+    live = bool(items)
+    if not items:
+        items = [
+            {
+                "id": f"edu_{sid}_{b['variation_code']}",
+                "variation_code": b["variation_code"],
+                "name": b["name"],
+                "amount": b["amount"],
+                "currency": "NGN",
+                "live": False,
+            }
+            for b in _FALLBACK_EDU_VARIATIONS.get(sid, [])
+        ]
+    return {"service_id": sid, "live_catalog": live, "count": len(items), "variations": items}
+
+
+@router.post("/education/verify")
+async def verify_education_profile(payload: VerifyJambProfileRequest):
+    res = await verify_jamb_profile(payload.profile_id, payload.variation_code)
+    if res["status"] == "UNAVAILABLE":
+        raise HTTPException(status_code=503, detail=res["message"])
+    if res["status"] != "VALID":
+        raise HTTPException(status_code=404, detail=res["message"])
+    return res
+
+
+@router.post("/education/pay")
+async def purchase_education_pin(payload: PurchaseEducationPinRequest, current_user: dict = Depends(get_current_user)):
+    _require_nigerian_user(current_user)
+    sid = payload.service_id.strip().lower()
+    if sid not in _EDU_IDS:
+        raise HTTPException(status_code=400, detail="Unsupported education service.")
+    user_id = current_user["user_id"]
+    qty = max(1, min(int(payload.quantity or 1), 10))
+    unit_amount = Decimal(payload.amount)
+    if unit_amount <= Decimal("0"):
+        raise HTTPException(status_code=400, detail="Invalid PIN amount.")
+    amount = unit_amount * qty
+
+    svc_meta = next(s for s in VTPASS_EDU_SERVICES if s["id"] == sid)
+    phone = re.sub(r"\D", "", payload.phone or str(current_user.get("phone") or ""))
+    if len(phone) < 10:
+        raise HTTPException(status_code=400, detail="Enter a valid Nigerian phone number to receive the PIN.")
+
+    candidate_name = ""
+    profile_id = re.sub(r"\D", "", payload.profile_id or "")
+    if sid == "jamb":
+        if len(profile_id) < 8:
+            raise HTTPException(status_code=400, detail="JAMB requires a valid 10-digit JAMB Profile ID.")
+        if vtpass_configured():
+            verified = await verify_jamb_profile(profile_id, payload.variation_code)
+            if verified["status"] == "UNAVAILABLE":
+                raise HTTPException(status_code=503, detail=verified["message"] + " You have not been charged.")
+            if verified["status"] != "VALID":
+                raise HTTPException(status_code=404, detail=verified["message"])
+            candidate_name = verified.get("customer_name") or ""
+
+    fee = EDUCATION_CONVENIENCE_FEE_NGN
+    total_debit = amount + fee
+    local_wallet = _debit_local_wallet(user_id, total_debit)
+    tx_id = f"edu_{uuid.uuid4().hex[:10]}"
+
+    provider_res = None
+    if vtpass_configured():
+        vt_body: Dict[str, Any] = {
+            "request_id": _vtpass_request_id(),
+            "serviceID": sid,
+            "variation_code": payload.variation_code,
+            "amount": float(amount),
+            "phone": phone,
+            "quantity": qty,
+        }
+        if sid == "jamb":
+            vt_body["billersCode"] = profile_id
+        provider_res = await _call_vtpass_pay(vt_body)
+        if provider_res and "_error" in provider_res:
+            _credit_local_wallet(user_id, total_debit)
+            raise HTTPException(status_code=400, detail=f"{provider_res['_error']} Your wallet has been refunded.")
+
+    pin_display = (provider_res or {}).get("token")
+    if not pin_display and provider_res is None:
+        raw_pin = "".join(str(random.randint(0, 9)) for _ in range(12))
+        pin_display = f"{raw_pin[:4]}-{raw_pin[4:8]}-{raw_pin[8:]} (TEST MODE)"
+
+    record = {
+        "status": "SUCCESSFUL",
+        "category": "EDUCATION",
+        "transaction_id": tx_id,
+        "user_id": user_id,
+        "provider": (provider_res or {}).get("provider", "SANDBOX"),
+        "provider_reference": (provider_res or {}).get("provider_reference", tx_id),
+        "operator": sid.upper(),
+        "operator_name": svc_meta["name"],
+        "phone_number": profile_id or phone,
+        "profile_id": profile_id or None,
+        "candidate_name": candidate_name or None,
+        "variation_code": payload.variation_code,
+        "quantity": qty,
+        "amount": f"{amount:.2f}",
+        "fee": f"{fee:.2f}",
+        "total_debited": f"{total_debit:.2f}",
+        "currency": local_wallet["currency"],
+        "wallet_balance_after": local_wallet["available_balance"],
+        "token": pin_display,
+        "cards": (provider_res or {}).get("cards", []),
+        "live_provider": provider_res is not None,
+        "reversible": False,
+        "reversed": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "message": f"{svc_meta['short_name']} purchased successfully.",
+    }
+    AIRTIME_TRANSACTIONS[tx_id] = record
+    persist_bills_db()
+    return record
+
+
+# ===========================================================================
+# 6. International Airtime (150+ Countries via VTpass `foreign-airtime`)
+# ===========================================================================
+_INTL_NGN_FX: Dict[str, Decimal] = {
+    "USD": Decimal("1500.00"),
+    "EUR": Decimal("1630.00"),
+    "GBP": Decimal("1920.00"),
+    "CAD": Decimal("1095.00"),
+    "GHS": Decimal("98.00"),
+    "KES": Decimal("11.65"),
+    "ZAR": Decimal("82.50"),
+    "XAF": Decimal("2.50"),
+    "XOF": Decimal("2.50"),
+    "GMD": Decimal("22.00"),
+    "AED": Decimal("408.50"),
+    "INR": Decimal("18.00"),
+    "NGN": Decimal("1.00"),
+}
+
+_FALLBACK_INTL_COUNTRIES: List[Dict[str, str]] = [
+    {"code": "GH", "name": "Ghana", "currency": "GHS", "prefix": "233"},
+    {"code": "KE", "name": "Kenya", "currency": "KES", "prefix": "254"},
+    {"code": "ZA", "name": "South Africa", "currency": "ZAR", "prefix": "27"},
+    {"code": "CM", "name": "Cameroon", "currency": "XAF", "prefix": "237"},
+    {"code": "GB", "name": "United Kingdom", "currency": "GBP", "prefix": "44"},
+    {"code": "US", "name": "United States", "currency": "USD", "prefix": "1"},
+    {"code": "CA", "name": "Canada", "currency": "CAD", "prefix": "1"},
+    {"code": "IN", "name": "India", "currency": "INR", "prefix": "91"},
+]
+
+
+def _estimate_intl_ngn(name: str, variation_amount: Any, variation_rate: Any, fixed_price: str, country_currency: str, custom_foreign_amount: Optional[Decimal] = None) -> tuple[Decimal, Decimal]:
+    """
+    Compute guaranteed-profit NGN base cost & extracted foreign face value for International Airtime.
+    1. Live VTpass fixed NGN variation_amount (> 0) wins directly.
+    2. Live VTpass variation_rate * foreign_amount wins for variable top-ups.
+    3. Sandbox 0.00 fallback parses numeric face value + currency from variation name.
+    """
+    try:
+        v_amt = Decimal(str(variation_amount or "0"))
+    except Exception:
+        v_amt = Decimal("0")
+    try:
+        v_rate = Decimal(str(variation_rate or "0"))
+    except Exception:
+        v_rate = Decimal("0")
+
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(USD|EUR|GBP|CAD|GHS|KES|ZAR|XAF|XOF|GMD|AED|INR)?", name.upper())
+    parsed_val = Decimal(m.group(1)) if m else Decimal("10")
+    parsed_ccy = (m.group(2) if (m and m.group(2)) else (country_currency or "USD")).upper()
+    face_amount = custom_foreign_amount if (custom_foreign_amount and custom_foreign_amount > 0) else parsed_val
+
+    if v_amt > 0 and str(fixed_price).lower() == "yes":
+        return v_amt.quantize(Decimal("0.01")), face_amount
+    if v_rate > 0:
+        return (v_rate * face_amount).quantize(Decimal("0.01")), face_amount
+
+    fx = _INTL_NGN_FX.get(parsed_ccy, Decimal("1500.00"))
+    computed = (face_amount * fx).quantize(Decimal("0.01"))
+    return max(computed, Decimal("500.00")), face_amount
+
+
+class PurchaseIntlAirtimeRequest(BaseModel):
+    country_code: str
+    operator_id: str
+    operator_name: Optional[str] = None
+    product_type_id: str = "1"
+    variation_code: str
+    recipient_phone: str
+    amount_ngn: str
+    foreign_amount: Optional[str] = None
+    country_currency: str = "USD"
+
+
+@router.get("/intl-airtime/countries")
+async def get_intl_airtime_countries():
+    if vtpass_configured():
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{vtpass_base_url()}/get-international-airtime-countries",
+                    headers=vtpass_get_headers(),
+                )
+                data = resp.json()
+            countries = [
+                c for c in ((data.get("content") or {}).get("countries") or [])
+                if str(c.get("code") or "").upper() != "NG"
+            ]
+            if countries:
+                return {"live": True, "count": len(countries), "countries": countries}
+        except Exception:
+            pass
+    return {"live": False, "count": len(_FALLBACK_INTL_COUNTRIES), "countries": _FALLBACK_INTL_COUNTRIES}
+
+
+@router.get("/intl-airtime/product-types")
+async def get_intl_airtime_product_types(country_code: str = "GH"):
+    cc = country_code.strip().upper()
+    if vtpass_configured():
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{vtpass_base_url()}/get-international-airtime-product-types",
+                    params={"code": cc},
+                    headers=vtpass_get_headers(),
+                )
+                data = resp.json()
+            types = data.get("content") or []
+            if isinstance(types, list) and types:
+                return {"country_code": cc, "live": True, "product_types": types}
+        except Exception:
+            pass
+    return {"country_code": cc, "live": False, "product_types": [{"product_type_id": 1, "name": "Mobile Top Up"}]}
+
+
+@router.get("/intl-airtime/operators")
+async def get_intl_airtime_operators(country_code: str = "GH", product_type_id: str = "1"):
+    cc = country_code.strip().upper()
+    if vtpass_configured():
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{vtpass_base_url()}/get-international-airtime-operators",
+                    params={"code": cc, "product_type_id": product_type_id},
+                    headers=vtpass_get_headers(),
+                )
+                data = resp.json()
+            ops = data.get("content") or []
+            if isinstance(ops, list) and ops:
+                return {"country_code": cc, "live": True, "operators": ops}
+        except Exception:
+            pass
+    return {
+        "country_code": cc,
+        "live": False,
+        "operators": [{"operator_id": "1", "name": f"{cc} Mobile Operator"}],
+    }
+
+
+@router.get("/intl-airtime/variations")
+async def get_intl_airtime_variations(operator_id: str, product_type_id: str = "1", currency: str = "USD"):
+    items: List[Dict[str, Any]] = []
+    if vtpass_configured():
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{vtpass_base_url()}/service-variations",
+                    params={
+                        "serviceID": "foreign-airtime",
+                        "operator_id": operator_id,
+                        "product_type_id": product_type_id,
+                    },
+                    headers=vtpass_get_headers(),
+                )
+                data = resp.json()
+            variations = (data.get("content") or {}).get("variations") or (data.get("content") or {}).get("varations") or []
+            for v in variations:
+                vc = str(v.get("variation_code") or "").strip()
+                nm = str(v.get("name") or vc).strip()
+                if not vc:
+                    continue
+                fixed = str(v.get("fixedPrice") or "Yes")
+                base_ngn, face_val = _estimate_intl_ngn(
+                    nm,
+                    v.get("variation_amount"),
+                    v.get("variation_rate"),
+                    fixed,
+                    currency,
+                )
+                fee_ngn = (base_ngn * INTL_AIRTIME_MARKUP_RATE).quantize(Decimal("0.01"))
+                items.append({
+                    "variation_code": vc,
+                    "name": nm,
+                    "fixed_price": fixed.lower() == "yes",
+                    "variation_rate": str(v.get("variation_rate") or "0"),
+                    "foreign_amount": f"{face_val:.2f}",
+                    "amount_ngn": f"{base_ngn:.2f}",
+                    "fee_ngn": f"{fee_ngn:.2f}",
+                    "total_ngn": f"{(base_ngn + fee_ngn):.2f}",
+                    "currency": "NGN",
+                    "live": True,
+                })
+        except Exception:
+            pass
+    return {"operator_id": operator_id, "count": len(items), "variations": items[:40]}
+
+
+@router.post("/intl-airtime/pay")
+async def purchase_intl_airtime(payload: PurchaseIntlAirtimeRequest, current_user: dict = Depends(get_current_user)):
+    user_id = current_user["user_id"]
+    base_ngn = Decimal(payload.amount_ngn)
+    if base_ngn < Decimal("200"):
+        raise HTTPException(status_code=400, detail="Minimum international airtime amount is ₦200 equivalent.")
+    fee_ngn = (base_ngn * INTL_AIRTIME_MARKUP_RATE).quantize(Decimal("0.01"))
+    total_ngn = base_ngn + fee_ngn
+
+    recipient_digits = re.sub(r"\D", "", payload.recipient_phone or "")
+    if len(recipient_digits) < 7:
+        raise HTTPException(status_code=400, detail="Enter a valid international phone number including country code.")
+
+    # Debit user's NGN wallet if available; otherwise convert to user's active local/USD wallet
+    wallets = WalletEngine.get_user_wallets(user_id)
+    ngn_w = next((w for w in wallets if w["currency"] == "NGN"), None)
+    if ngn_w:
+        bal = Decimal(ngn_w["available_balance"])
+        if bal < total_ngn:
+            raise HTTPException(status_code=400, detail=f"Insufficient NGN wallet balance (requires ₦{total_ngn:.2f}).")
+        ngn_w["available_balance"] = f"{(bal - total_ngn):.2f}"
+        debited_wallet = ngn_w
+        debited_amount = total_ngn
+        debited_fee = fee_ngn
+        debited_base = base_ngn
+    else:
+        w = wallets[0] if wallets else None
+        if not w:
+            raise HTTPException(status_code=400, detail="No active wallet found.")
+        w_fx = _INTL_NGN_FX.get(w["currency"], Decimal("1500.00"))
+        debited_base = (base_ngn / w_fx).quantize(Decimal("0.01"))
+        debited_fee = (fee_ngn / w_fx).quantize(Decimal("0.01"))
+        debited_amount = debited_base + debited_fee
+        bal = Decimal(w["available_balance"])
+        if bal < debited_amount:
+            raise HTTPException(status_code=400, detail=f"Insufficient {w['currency']} wallet balance.")
+        w["available_balance"] = f"{(bal - debited_amount):.2f}"
+        debited_wallet = w
+    persist_wallets_db()
+
+    tx_id = f"int_{uuid.uuid4().hex[:10]}"
+    foreign_amt = Decimal(payload.foreign_amount or "10")
+    sender_phone = re.sub(r"\D", "", str(current_user.get("phone") or "08011111111")) or "08011111111"
+
+    provider_res = None
+    if vtpass_configured():
+        vt_body = {
+            "request_id": _vtpass_request_id(),
+            "serviceID": "foreign-airtime",
+            "billersCode": recipient_digits,
+            "variation_code": payload.variation_code,
+            "amount": float(foreign_amt),
+            "phone": sender_phone,
+            "operator_id": payload.operator_id,
+            "country_code": payload.country_code.upper(),
+            "product_type_id": payload.product_type_id,
+            "email": current_user.get("email") or "customer@sendmoni.com",
+        }
+        provider_res = await _call_vtpass_pay(vt_body)
+        if provider_res and "_error" in provider_res:
+            debited_wallet["available_balance"] = f"{(Decimal(debited_wallet['available_balance']) + debited_amount):.2f}"
+            persist_wallets_db()
+            raise HTTPException(status_code=400, detail=f"{provider_res['_error']} Your wallet has been refunded.")
+
+    op_label = payload.operator_name or f"{payload.country_code.upper()} International Top-Up"
+    record = {
+        "status": "SUCCESSFUL",
+        "category": "INTL_AIRTIME",
+        "transaction_id": tx_id,
+        "user_id": user_id,
+        "provider": (provider_res or {}).get("provider", "SANDBOX"),
+        "provider_reference": (provider_res or {}).get("provider_reference", tx_id),
+        "country_code": payload.country_code.upper(),
+        "operator": payload.operator_id,
+        "operator_name": op_label,
+        "phone_number": f"+{recipient_digits}",
+        "variation_code": payload.variation_code,
+        "amount": f"{debited_base:.2f}",
+        "fee": f"{debited_fee:.2f}",
+        "total_debited": f"{debited_amount:.2f}",
+        "currency": debited_wallet["currency"],
+        "wallet_balance_after": debited_wallet["available_balance"],
+        "live_provider": provider_res is not None,
+        "reversible": False,
+        "reversed": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "message": f"International airtime sent to +{recipient_digits} ({op_label}).",
+    }
+    AIRTIME_TRANSACTIONS[tx_id] = record
+    persist_bills_db()
+    return record

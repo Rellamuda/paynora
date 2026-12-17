@@ -502,6 +502,30 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _actionButton(
+                        icon: Icons.live_tv_rounded,
+                        label: 'Cable TV',
+                        color: const Color(0xFF6366F1),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 3))),
+                      ),
+                      _actionButton(
+                        icon: Icons.school_rounded,
+                        label: 'Education',
+                        color: const Color(0xFF10B981),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 4))),
+                      ),
+                      _actionButton(
+                        icon: Icons.public_rounded,
+                        label: 'Intl Airtime',
+                        color: const Color(0xFFF97316),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 0, initialIntlAirtime: true))),
+                      ),
+                    ],
+                  ),
 
                   const SizedBox(height: 24),
 

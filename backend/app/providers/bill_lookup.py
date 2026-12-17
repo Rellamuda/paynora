@@ -174,6 +174,8 @@ def _prefix_detect(e164: str, country_iso: str) -> Optional[str]:
     d = _digits(e164)
     local = "0" + d[len(cc):] if cc and d.startswith(cc) else d
     if c == "NG":
+        if local.startswith("07020"):
+            return "SMILE"
         return NG_PREFIX_MAP.get(local[:4])
     if c == "GH":
         return GH_PREFIX_MAP.get(local[:3])
@@ -287,6 +289,17 @@ VTPASS_DATA_SERVICES: Dict[str, str] = {
     "AIRTEL": "airtel-data",
     "GLO": "glo-data",
     "9MOBILE": "etisalat-data",
+    "SMILE": "smile-direct",
+    "SPECTRANET": "spectranet",
+}
+
+VTPASS_DATA_SERVICE_LISTS: Dict[str, List[str]] = {
+    "MTN": ["mtn-data"],
+    "AIRTEL": ["airtel-data"],
+    "GLO": ["glo-data", "glo-sme-data"],
+    "9MOBILE": ["etisalat-data", "9mobile-sme-data"],
+    "SMILE": ["smile-direct"],
+    "SPECTRANET": ["spectranet"],
 }
 
 VTPASS_DISCOS: List[Dict[str, str]] = [
@@ -300,7 +313,21 @@ VTPASS_DISCOS: List[Dict[str, str]] = [
     {"code": "KAEDCO", "service_id": "kaduna-electric", "name": "Kaduna Electric (KAEDCO)"},
     {"code": "JED", "service_id": "jos-electric", "name": "Jos Electricity (JED)"},
     {"code": "BEDC", "service_id": "benin-electric", "name": "Benin Electricity (BEDC)"},
+    {"code": "ABEDC", "service_id": "aba-electric", "name": "Aba Electric (ABEDC)"},
     {"code": "YEDC", "service_id": "yola-electric", "name": "Yola Electricity (YEDC)"},
+]
+
+VTPASS_TV_PROVIDERS: List[Dict[str, Any]] = [
+    {"id": "dstv", "name": "DStv Subscription", "short_name": "DStv", "requires_smartcard": True, "label": "Smartcard / IUC Number", "icon": "📺"},
+    {"id": "gotv", "name": "GOtv Payment", "short_name": "GOtv", "requires_smartcard": True, "label": "GOtv IUC Number", "icon": "📡"},
+    {"id": "startimes", "name": "StarTimes Subscription", "short_name": "StarTimes", "requires_smartcard": True, "label": "Smartcard / eWallet Number", "icon": "⭐"},
+    {"id": "showmax", "name": "Showmax", "short_name": "Showmax", "requires_smartcard": False, "label": "Phone Number", "icon": "🎬"},
+]
+
+VTPASS_EDU_SERVICES: List[Dict[str, Any]] = [
+    {"id": "waec", "name": "WAEC Result Checker PIN", "short_name": "WAEC Result", "requires_profile_verify": False, "label": "Candidate Phone Number", "icon": "🎓"},
+    {"id": "waec-registration", "name": "WAEC Registration PIN", "short_name": "WAEC Registration", "requires_profile_verify": False, "label": "Candidate Phone Number", "icon": "📝"},
+    {"id": "jamb", "name": "JAMB PIN Vending (UTME & Direct Entry)", "short_name": "JAMB PIN", "requires_profile_verify": True, "label": "10-Digit JAMB Profile ID", "icon": "🏛️"},
 ]
 
 
@@ -530,3 +557,140 @@ async def verify_meter(meter: str, meter_type: str, country_iso: str, biller_cod
     }
     _cache_set(cache_key, result, 1800)
     return result
+
+
+async def verify_tv_smartcard(service_id: str, smartcard: str) -> Dict[str, Any]:
+    """Verify DStv / GOtv / StarTimes Smartcard or IUC number live via VTpass /merchant-verify."""
+    sid = (service_id or "").strip().lower()
+    card = _digits(smartcard)
+    if sid == "showmax":
+        return {
+            "status": "VALID",
+            "verified": True,
+            "service_id": sid,
+            "smartcard_number": card,
+            "customer_name": "Showmax Subscriber",
+        }
+    if not card or len(card) < 8:
+        return {"status": "INVALID", "message": "Enter a valid Smartcard / IUC number (at least 8 digits)."}
+    cache_key = f"tv_verify:{sid}:{card}"
+    cached = _cache_get(cache_key)
+    if cached:
+        return cached
+    if not vtpass_configured():
+        return {"status": "UNAVAILABLE", "message": "Live Cable TV smartcard verification is currently unavailable."}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{vtpass_base_url()}/merchant-verify",
+                json={"billersCode": card, "serviceID": sid},
+                headers=vtpass_post_headers(),
+            )
+            data = resp.json()
+    except Exception as e:
+        return {"status": "UNAVAILABLE", "message": f"Could not verify smartcard right now ({e})."}
+    content = data.get("content") or {}
+    if str(data.get("code") or "") != "000" or not isinstance(content, dict) or content.get("error"):
+        err_msg = (content.get("error") if isinstance(content, dict) else None) or data.get("response_description") or "Smartcard / IUC number not recognised."
+        return {"status": "NOT_FOUND", "message": str(err_msg)}
+    name = str(content.get("Customer_Name") or content.get("customerName") or "").strip()
+    if not name:
+        return {"status": "NOT_FOUND", "message": "Smartcard / IUC number was not found for this TV provider."}
+    res = {
+        "status": "VALID",
+        "verified": True,
+        "service_id": sid,
+        "smartcard_number": card,
+        "customer_name": name,
+        "current_bouquet": str(content.get("Current_Bouquet") or "").strip(),
+        "renewal_amount": str(content.get("Renewal_Amount") or "").strip(),
+        "due_date": str(content.get("Due_Date") or "").strip(),
+        "account_status": str(content.get("Status") or "").strip(),
+        "provider": "VTPASS",
+    }
+    _cache_set(cache_key, res, 1800)
+    return res
+
+
+async def verify_jamb_profile(profile_id: str, variation_code: str = "utme") -> Dict[str, Any]:
+    """Verify a 10-digit JAMB Profile ID via VTpass /merchant-verify before vending JAMB PIN."""
+    pid = _digits(profile_id)
+    if len(pid) < 8:
+        return {"status": "INVALID", "message": "Enter a valid 10-digit JAMB Profile ID."}
+    vcode = (variation_code or "utme").strip().lower()
+    cache_key = f"jamb_verify:{vcode}:{pid}"
+    cached = _cache_get(cache_key)
+    if cached:
+        return cached
+    if not vtpass_configured():
+        return {"status": "UNAVAILABLE", "message": "Live JAMB Profile verification is currently unavailable."}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{vtpass_base_url()}/merchant-verify",
+                json={"billersCode": pid, "serviceID": "jamb", "type": vcode},
+                headers=vtpass_post_headers(),
+            )
+            data = resp.json()
+    except Exception as e:
+        return {"status": "UNAVAILABLE", "message": f"Could not verify JAMB Profile ID right now ({e})."}
+    content = data.get("content") or {}
+    if str(data.get("code") or "") != "000" or not isinstance(content, dict) or content.get("error"):
+        err_msg = (content.get("error") if isinstance(content, dict) else None) or data.get("response_description") or "JAMB Profile ID not found."
+        return {"status": "NOT_FOUND", "message": str(err_msg)}
+    name = str(content.get("Customer_Name") or content.get("customerName") or "").strip()
+    if not name:
+        return {"status": "NOT_FOUND", "message": "JAMB Profile ID was not found."}
+    res = {
+        "status": "VALID",
+        "verified": True,
+        "profile_id": pid,
+        "variation_code": vcode,
+        "customer_name": name,
+        "provider": "VTPASS",
+    }
+    _cache_set(cache_key, res, 1800)
+    return res
+
+
+async def verify_smile_account(account_or_phone: str) -> Dict[str, Any]:
+    """Verify a 10-digit Smile Account ID or 07020... Smile Phone Number via VTpass /merchant-verify."""
+    digits = _digits(account_or_phone)
+    if len(digits) < 10:
+        return {"status": "INVALID", "message": "Enter a valid 10-digit Smile Account ID or 07020... Smile phone number."}
+    # VTpass smile-direct expects 10-digit Account ID or 2347020... phone format
+    billers_code = "234" + digits[1:] if (len(digits) == 11 and digits.startswith("07020")) else digits
+    cache_key = f"smile_verify:{billers_code}"
+    cached = _cache_get(cache_key)
+    if cached:
+        return cached
+    if not vtpass_configured():
+        return {"status": "UNAVAILABLE", "message": "Live Smile account verification is currently unavailable."}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{vtpass_base_url()}/merchant-verify",
+                json={"billersCode": billers_code, "serviceID": "smile-direct"},
+                headers=vtpass_post_headers(),
+            )
+            data = resp.json()
+    except Exception as e:
+        return {"status": "UNAVAILABLE", "message": f"Could not verify Smile account right now ({e})."}
+    content = data.get("content") or {}
+    if str(data.get("code") or "") != "000" or not isinstance(content, dict) or content.get("error"):
+        err_msg = (content.get("error") if isinstance(content, dict) else None) or data.get("response_description") or "Smile Account / Phone Number not recognised."
+        return {"status": "NOT_FOUND", "message": str(err_msg)}
+    name = str(content.get("Customer_Name") or content.get("customerName") or "").strip()
+    acc_list = content.get("AccountList") or {}
+    first_acc = None
+    if isinstance(acc_list, dict) and isinstance(acc_list.get("Account"), list) and acc_list["Account"]:
+        first_acc = acc_list["Account"][0].get("AccountId")
+    res = {
+        "status": "VALID",
+        "verified": True,
+        "billers_code": str(first_acc or billers_code),
+        "customer_name": name or "Verified Smile Subscriber",
+        "provider": "VTPASS",
+    }
+    _cache_set(cache_key, res, 1800)
+    return res

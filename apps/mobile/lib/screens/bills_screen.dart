@@ -9,7 +9,8 @@ import '../theme/design_tokens.dart';
 /// Uses live backend network verification (ported-number safe) and live Flutterwave meter validation.
 class BillsScreen extends StatefulWidget {
   final int initialTab;
-  const BillsScreen({super.key, this.initialTab = 0});
+  final bool initialIntlAirtime;
+  const BillsScreen({super.key, this.initialTab = 0, this.initialIntlAirtime = false});
 
   @override
   State<BillsScreen> createState() => _BillsScreenState();
@@ -21,7 +22,6 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
 
   String _country = 'NG';
   bool _profileLoaded = false;
-  final String _currency = 'NGN';
   final String _symbol = '₦';
 
   // Shared
@@ -30,6 +30,14 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     {'name': 'Airtel Nigeria', 'code': 'AIRTEL', 'icon': '🔴'},
     {'name': 'Globacom (Glo)', 'code': 'GLO', 'icon': '🟢'},
     {'name': '9mobile', 'code': '9MOBILE', 'icon': '🟢'},
+  ];
+  List<Map<String, String>> _dataOperators = [
+    {'name': 'MTN Nigeria', 'code': 'MTN', 'icon': '🟡'},
+    {'name': 'Airtel Nigeria', 'code': 'AIRTEL', 'icon': '🔴'},
+    {'name': 'Globacom (Glo + SME)', 'code': 'GLO', 'icon': '🟢'},
+    {'name': '9mobile (Data + SME)', 'code': '9MOBILE', 'icon': '🟢'},
+    {'name': 'Smile 4G LTE (Data & Voice)', 'code': 'SMILE', 'icon': '🟣'},
+    {'name': 'Spectranet 4G Broadband', 'code': 'SPECTRANET', 'icon': '🔵'},
   ];
   bool _busy = false;
 
@@ -61,6 +69,7 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
   static const List<String> _dataCategories = [
     'All',
     'Hot',
+    'SME',
     'Daily',
     'Weekly',
     'Monthly',
@@ -82,10 +91,59 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
   bool _validating = false;
   Timer? _meterDebounce;
 
+  // International Airtime
+  bool _isIntlAirtime = false;
+  List<dynamic> _intlCountries = [];
+  Map<String, dynamic>? _selectedIntlCountry;
+  List<dynamic> _intlProductTypes = [];
+  String _selectedIntlProductTypeId = '1';
+  List<dynamic> _intlOperators = [];
+  Map<String, dynamic>? _selectedIntlOperator;
+  List<dynamic> _intlVariations = [];
+  Map<String, dynamic>? _selectedIntlVariation;
+  bool _loadingIntl = false;
+  final _intlPhone = TextEditingController();
+
+  // Cable TV (DStv, GOtv, StarTimes, Showmax)
+  List<dynamic> _tvProviders = [
+    {'id': 'dstv', 'name': 'DStv Subscription', 'short_name': 'DStv', 'requires_smartcard': true, 'label': 'Smartcard / IUC Number', 'icon': '📺'},
+    {'id': 'gotv', 'name': 'GOtv Payment', 'short_name': 'GOtv', 'requires_smartcard': true, 'label': 'GOtv IUC Number', 'icon': '📡'},
+    {'id': 'startimes', 'name': 'StarTimes Subscription', 'short_name': 'StarTimes', 'requires_smartcard': true, 'label': 'Smartcard / eWallet Number', 'icon': '⭐'},
+    {'id': 'showmax', 'name': 'Showmax', 'short_name': 'Showmax', 'requires_smartcard': false, 'label': 'Subscriber Phone Number', 'icon': '🎬'},
+  ];
+  String _tvServiceId = 'dstv';
+  List<dynamic> _tvBouquets = [];
+  Map<String, dynamic>? _selectedTvBouquet;
+  bool _loadingTvBouquets = false;
+  final _tvSmartcard = TextEditingController();
+  Map<String, dynamic>? _tvVerifiedInfo;
+  String? _tvVerifyError;
+  bool _verifyingTv = false;
+  Timer? _tvDebounce;
+
+  // Education Exam PINs (WAEC, WAEC Registration, JAMB)
+  List<dynamic> _eduServices = [
+    {'id': 'waec', 'name': 'WAEC Result Checker PIN', 'short_name': 'WAEC Result', 'requires_profile_verify': false, 'icon': '🎓'},
+    {'id': 'waec-registration', 'name': 'WAEC Registration PIN', 'short_name': 'WAEC Reg', 'requires_profile_verify': false, 'icon': '📝'},
+    {'id': 'jamb', 'name': 'JAMB PIN Vending (UTME & DE)', 'short_name': 'JAMB PIN', 'requires_profile_verify': true, 'icon': '🏛️'},
+  ];
+  String _eduServiceId = 'waec';
+  List<dynamic> _eduVariations = [];
+  Map<String, dynamic>? _selectedEduVariation;
+  bool _loadingEduVariations = false;
+  int _eduQuantity = 1;
+  final _eduPhone = TextEditingController();
+  final _jambProfileCtrl = TextEditingController();
+  Map<String, dynamic>? _jambVerifiedInfo;
+  String? _jambVerifyError;
+  bool _verifyingJamb = false;
+  Timer? _jambDebounce;
+
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this, initialIndex: widget.initialTab.clamp(0, 2));
+    _isIntlAirtime = widget.initialIntlAirtime;
+    _tabs = TabController(length: 5, vsync: this, initialIndex: widget.initialTab.clamp(0, 4));
     _initUserCountryAndCatalog();
   }
 
@@ -94,12 +152,18 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     _airDebounce?.cancel();
     _dataDebounce?.cancel();
     _meterDebounce?.cancel();
+    _tvDebounce?.cancel();
+    _jambDebounce?.cancel();
     _tabs.dispose();
     _airPhone.dispose();
     _airAmount.dispose();
     _dataPhone.dispose();
     _meterNo.dispose();
     _powerAmount.dispose();
+    _intlPhone.dispose();
+    _tvSmartcard.dispose();
+    _eduPhone.dispose();
+    _jambProfileCtrl.dispose();
     super.dispose();
   }
 
@@ -107,24 +171,33 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     try {
       final profile = await _api.getUserProfile();
       final cIso = (profile['country_iso'] ?? 'NG').toString().toUpperCase();
+      final pPhone = (profile['phone'] ?? '').toString();
       if (mounted) {
         setState(() {
           _country = cIso;
           _profileLoaded = true;
+          if (cIso != 'NG') _isIntlAirtime = true;
+          if (pPhone.isNotEmpty && _eduPhone.text.isEmpty) _eduPhone.text = pPhone;
         });
       }
     } catch (_) {
       if (mounted) setState(() => _profileLoaded = true);
     }
+    _loadIntlCountries();
     if (_country == 'NG') {
       await _loadCatalog();
+      _loadTvBouquets(_tvServiceId);
+      _loadEduVariations(_eduServiceId);
     }
   }
 
   Future<void> _loadCatalog() async {
     try {
       final ops = await _api.getBillOperators('NG');
+      final dataOps = await _api.getDataOperators('NG');
       final discos = await _api.getElectricityProviders('NG');
+      final tvProvs = await _api.getTvProviders();
+      final eduSvcs = await _api.getEducationServices();
       if (mounted) {
         setState(() {
           if (ops.isNotEmpty) {
@@ -136,7 +209,18 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
                     })
                 .toList();
           }
+          if (dataOps.isNotEmpty) {
+            _dataOperators = dataOps
+                .map((e) => {
+                      'name': '${e['name']}',
+                      'code': '${e['code']}',
+                      'icon': '${e['icon'] ?? '📶'}',
+                    })
+                .toList();
+          }
           _discos = discos;
+          if (tvProvs.isNotEmpty) _tvProviders = tvProvs;
+          if (eduSvcs.isNotEmpty) _eduServices = eduSvcs;
         });
       }
     } catch (_) {}
@@ -379,11 +463,22 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
   }
 
   Future<void> _buyData() async {
-    if (!_validNigerianPhone(_dataPhone.text)) {
-      return _snack('Enter a valid 11-digit Nigerian phone number (e.g. 0802 123 4567).');
+    final isSmile = _dataOperator == 'SMILE';
+    final isSpectranet = _dataOperator == 'SPECTRANET';
+    final rawDigits = _dataPhone.text.replaceAll(RegExp(r'\D'), '');
+    if (isSmile) {
+      if (rawDigits.length < 10) {
+        return _snack('Enter a valid 10-digit Smile Account ID or 11-digit 07020 Smile phone number.');
+      }
+    } else if (!_validNigerianPhone(_dataPhone.text)) {
+      return _snack(
+        isSpectranet
+            ? 'Enter a valid 11-digit Nigerian phone number to receive your Spectranet PIN.'
+            : 'Enter a valid 11-digit Nigerian phone number (e.g. 0802 123 4567).',
+      );
     }
     if (_dataOperator == null) {
-      return _snack('Please verify or select the mobile network first.');
+      return _snack('Please verify or select the mobile/broadband network first.');
     }
     if (_selectedPlan == null) return _snack('Select a data plan.');
     setState(() => _busy = true);
@@ -398,16 +493,19 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
       final txId = '${res['transaction_id']}';
       final usedOp = '${res['operator'] ?? _dataOperator}';
       final usedName = '${res['operator_name'] ?? _dataOperatorName ?? usedOp}';
+      final pinToken = (res['token'] ?? '').toString();
       _showReceipt(
-        'Data Activated',
+        isSpectranet && pinToken.isNotEmpty ? 'Spectranet PIN Issued' : 'Data Activated',
         [
           ['Verified Network', usedName],
           ['Plan', '${_selectedPlan!['name']}'],
-          ['Phone', _dataPhone.text],
+          [isSmile ? 'Smile Account / Phone' : 'Phone', _dataPhone.text],
           ['Amount', '$_symbol${res['amount']}'],
           if (res['wallet_balance_after'] != null) ['New Balance', '$_symbol${res['wallet_balance_after']}'],
           ['Reference', txId],
         ],
+        token: pinToken.isNotEmpty ? pinToken : null,
+        tokenLabel: isSpectranet ? 'SPECTRANET PIN / SERIAL' : 'YOUR TOKEN',
       );
     } catch (e) {
       _snack(_errMsg(e));
@@ -519,10 +617,367 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     }
   }
 
+  // ---------- International Airtime Actions ----------
+  Future<void> _loadIntlCountries() async {
+    setState(() => _loadingIntl = true);
+    try {
+      final list = await _api.getIntlAirtimeCountries();
+      if (!mounted) return;
+      if (list.isNotEmpty) {
+        final gh = list.firstWhere(
+          (c) => '${c['code']}'.toUpperCase() == 'GH',
+          orElse: () => list.first,
+        );
+        final picked = Map<String, dynamic>.from(gh as Map);
+        setState(() {
+          _intlCountries = list;
+          _selectedIntlCountry = picked;
+        });
+        await _onIntlCountrySelected(picked);
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingIntl = false);
+    }
+  }
+
+  Future<void> _onIntlCountrySelected(Map<String, dynamic> country) async {
+    final cc = '${country['code']}'.toUpperCase();
+    final prefix = '${country['prefix'] ?? ''}';
+    setState(() {
+      _selectedIntlCountry = country;
+      _intlProductTypes = [];
+      _intlOperators = [];
+      _selectedIntlOperator = null;
+      _intlVariations = [];
+      _selectedIntlVariation = null;
+      _loadingIntl = true;
+      if (prefix.isNotEmpty && _intlPhone.text.isEmpty) {
+        _intlPhone.text = '+$prefix';
+      }
+    });
+    try {
+      final types = await _api.getIntlAirtimeProductTypes(cc);
+      if (!mounted) return;
+      final ptId = types.isNotEmpty ? '${types.first['product_type_id']}' : '1';
+      setState(() {
+        _intlProductTypes = types;
+        _selectedIntlProductTypeId = ptId;
+      });
+      await _loadIntlOperators(cc, ptId);
+    } catch (_) {
+      if (mounted) setState(() => _loadingIntl = false);
+    }
+  }
+
+  Future<void> _loadIntlOperators(String cc, String ptId) async {
+    setState(() {
+      _loadingIntl = true;
+      _intlOperators = [];
+      _selectedIntlOperator = null;
+      _intlVariations = [];
+      _selectedIntlVariation = null;
+    });
+    try {
+      final ops = await _api.getIntlAirtimeOperators(cc, ptId);
+      if (!mounted) return;
+      if (ops.isNotEmpty) {
+        final firstOp = Map<String, dynamic>.from(ops.first as Map);
+        setState(() {
+          _intlOperators = ops;
+          _selectedIntlOperator = firstOp;
+        });
+        await _loadIntlVariations('${firstOp['operator_id']}', ptId);
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingIntl = false);
+    }
+  }
+
+  Future<void> _loadIntlVariations(String operatorId, String ptId) async {
+    final ccy = '${_selectedIntlCountry?['currency'] ?? 'USD'}';
+    setState(() {
+      _loadingIntl = true;
+      _intlVariations = [];
+      _selectedIntlVariation = null;
+    });
+    try {
+      final vars = await _api.getIntlAirtimeVariations(operatorId, ptId, ccy);
+      if (!mounted) return;
+      setState(() {
+        _intlVariations = vars;
+        if (vars.isNotEmpty) {
+          _selectedIntlVariation = Map<String, dynamic>.from(vars.first as Map);
+        }
+      });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingIntl = false);
+    }
+  }
+
+  Future<void> _buyIntlAirtime() async {
+    if (_selectedIntlCountry == null || _selectedIntlOperator == null || _selectedIntlVariation == null) {
+      return _snack('Select destination country, mobile operator, and top-up package.');
+    }
+    final digits = _intlPhone.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 7) {
+      return _snack('Enter a valid international recipient phone number with country code.');
+    }
+    setState(() => _busy = true);
+    try {
+      final v = _selectedIntlVariation!;
+      final res = await _api.purchaseIntlAirtime(
+        countryCode: '${_selectedIntlCountry!['code']}',
+        operatorId: '${_selectedIntlOperator!['operator_id']}',
+        operatorName: '${_selectedIntlOperator!['name']}',
+        productTypeId: _selectedIntlProductTypeId,
+        variationCode: '${v['variation_code']}',
+        recipientPhone: digits,
+        amountNgn: '${v['amount_ngn']}',
+        foreignAmount: '${v['foreign_amount'] ?? '10'}',
+        countryCurrency: '${_selectedIntlCountry!['currency'] ?? 'USD'}',
+      );
+      final ccy = '${res['currency'] ?? 'NGN'}';
+      final sym = ccy == 'NGN' ? '₦' : '$ccy ';
+      _showReceipt(
+        'Intl Airtime Sent',
+        [
+          ['Country', '${_selectedIntlCountry!['name']} (${_selectedIntlCountry!['code']})'],
+          ['Operator', '${_selectedIntlOperator!['name']}'],
+          ['Package', '${v['name']}'],
+          ['Recipient', '+$digits'],
+          ['Amount', '$sym${res['amount']}'],
+          ['FX Service Fee (1.5%)', '$sym${res['fee']}'],
+          ['Total Charged', '$sym${res['total_debited']}'],
+          if (res['wallet_balance_after'] != null) ['New Balance', '$sym${res['wallet_balance_after']}'],
+          ['Reference', '${res['transaction_id']}'],
+        ],
+      );
+    } catch (e) {
+      _snack(_errMsg(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  // ---------- Cable TV Actions ----------
+  Future<void> _loadTvBouquets(String serviceId) async {
+    setState(() {
+      _loadingTvBouquets = true;
+      _tvBouquets = [];
+      _selectedTvBouquet = null;
+    });
+    try {
+      final list = await _api.getTvBouquets(serviceId);
+      if (!mounted) return;
+      setState(() {
+        _tvBouquets = list;
+        if (list.isNotEmpty) {
+          _selectedTvBouquet = Map<String, dynamic>.from(list.first as Map);
+        }
+      });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingTvBouquets = false);
+    }
+  }
+
+  Future<void> _verifyTvCard() async {
+    final digits = _tvSmartcard.text.replaceAll(RegExp(r'\D'), '');
+    if (_tvServiceId != 'showmax' && digits.length < 8) {
+      setState(() {
+        _tvVerifiedInfo = null;
+        _tvVerifyError = 'Enter a valid Smartcard / IUC number (at least 8 digits).';
+      });
+      return;
+    }
+    setState(() {
+      _verifyingTv = true;
+      _tvVerifiedInfo = null;
+      _tvVerifyError = null;
+    });
+    try {
+      final res = await _api.verifyTvSmartcard(serviceId: _tvServiceId, smartcardNumber: digits);
+      if (!mounted) return;
+      setState(() {
+        _tvVerifiedInfo = res;
+        _tvVerifyError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _tvVerifiedInfo = null;
+        _tvVerifyError = _errMsg(e);
+      });
+    } finally {
+      if (mounted) setState(() => _verifyingTv = false);
+    }
+  }
+
+  void _onTvCardChanged(String val) {
+    _tvDebounce?.cancel();
+    setState(() {
+      _tvVerifiedInfo = null;
+      _tvVerifyError = null;
+    });
+    final digits = val.replaceAll(RegExp(r'\D'), '');
+    if (_tvServiceId != 'showmax' && digits.length >= 10) {
+      _tvDebounce = Timer(const Duration(milliseconds: 500), _verifyTvCard);
+    }
+  }
+
+  Future<void> _payTvSubscription() async {
+    final digits = _tvSmartcard.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 8) {
+      return _snack(_tvServiceId == 'showmax' ? 'Enter subscriber phone number.' : 'Enter a valid Smartcard / IUC number.');
+    }
+    if (_selectedTvBouquet == null) return _snack('Select a TV bouquet / plan.');
+    if (_tvServiceId != 'showmax' && _tvVerifiedInfo == null) {
+      await _verifyTvCard();
+      if (_tvVerifiedInfo == null) return;
+    }
+    setState(() => _busy = true);
+    try {
+      final b = _selectedTvBouquet!;
+      final res = await _api.purchaseTvSubscription(
+        serviceId: _tvServiceId,
+        smartcardNumber: digits,
+        variationCode: '${b['variation_code']}',
+        amount: '${b['amount']}',
+        customerName: _tvVerifiedInfo?['customer_name']?.toString(),
+      );
+      _showReceipt(
+        'TV Activated',
+        [
+          ['Provider', '${res['operator_name']}'],
+          ['Package', '${b['name']}'],
+          [_tvServiceId == 'showmax' ? 'Phone' : 'Smartcard / IUC', digits],
+          if (_tvVerifiedInfo?['customer_name'] != null) ['Subscriber', '${_tvVerifiedInfo!['customer_name']}'],
+          ['Amount', '$_symbol${res['amount']}'],
+          ['Convenience Fee', '$_symbol${res['fee'] ?? '100.00'}'],
+          ['Total Charged', '$_symbol${res['total_debited']}'],
+          if (res['wallet_balance_after'] != null) ['New Balance', '$_symbol${res['wallet_balance_after']}'],
+          ['Reference', '${res['transaction_id']}'],
+        ],
+        token: (res['token'] ?? '').toString().isNotEmpty ? '${res['token']}' : null,
+      );
+    } catch (e) {
+      _snack(_errMsg(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  // ---------- Education Exam PIN Actions ----------
+  Future<void> _loadEduVariations(String serviceId) async {
+    setState(() {
+      _loadingEduVariations = true;
+      _eduVariations = [];
+      _selectedEduVariation = null;
+    });
+    try {
+      final list = await _api.getEducationVariations(serviceId);
+      if (!mounted) return;
+      setState(() {
+        _eduVariations = list;
+        if (list.isNotEmpty) {
+          _selectedEduVariation = Map<String, dynamic>.from(list.first as Map);
+        }
+      });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingEduVariations = false);
+    }
+  }
+
+  Future<void> _verifyJamb() async {
+    final pid = _jambProfileCtrl.text.replaceAll(RegExp(r'\D'), '');
+    if (pid.length < 8) {
+      setState(() {
+        _jambVerifiedInfo = null;
+        _jambVerifyError = 'Enter a valid 10-digit JAMB Profile ID.';
+      });
+      return;
+    }
+    final vcode = '${_selectedEduVariation?['variation_code'] ?? 'utme-no-mock'}';
+    setState(() {
+      _verifyingJamb = true;
+      _jambVerifiedInfo = null;
+      _jambVerifyError = null;
+    });
+    try {
+      final res = await _api.verifyJambProfile(profileId: pid, variationCode: vcode);
+      if (!mounted) return;
+      setState(() {
+        _jambVerifiedInfo = res;
+        _jambVerifyError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _jambVerifiedInfo = null;
+        _jambVerifyError = _errMsg(e);
+      });
+    } finally {
+      if (mounted) setState(() => _verifyingJamb = false);
+    }
+  }
+
+  Future<void> _payEducationPin() async {
+    if (_selectedEduVariation == null) return _snack('Select an exam PIN type.');
+    final phoneDigits = _eduPhone.text.replaceAll(RegExp(r'\D'), '');
+    if (phoneDigits.length < 10) return _snack('Enter a valid Nigerian phone number to receive the PIN.');
+    String? profileId;
+    if (_eduServiceId == 'jamb') {
+      profileId = _jambProfileCtrl.text.replaceAll(RegExp(r'\D'), '');
+      if (profileId.length < 8) return _snack('Enter a valid 10-digit JAMB Profile ID.');
+      if (_jambVerifiedInfo == null) {
+        await _verifyJamb();
+        if (_jambVerifiedInfo == null) return;
+      }
+    }
+    setState(() => _busy = true);
+    try {
+      final v = _selectedEduVariation!;
+      final res = await _api.purchaseEducationPin(
+        serviceId: _eduServiceId,
+        variationCode: '${v['variation_code']}',
+        amount: '${v['amount']}',
+        phone: phoneDigits,
+        profileId: profileId,
+        quantity: _eduQuantity,
+      );
+      _showReceipt(
+        'Exam PIN Issued',
+        [
+          ['Service', '${res['operator_name']}'],
+          ['Exam Type', '${v['name']}'],
+          if ((res['candidate_name'] ?? '').toString().isNotEmpty) ['Candidate', '${res['candidate_name']}'],
+          if (profileId != null && profileId.isNotEmpty) ['JAMB Profile ID', profileId],
+          ['Quantity', '$_eduQuantity'],
+          ['Amount', '$_symbol${res['amount']}'],
+          ['Convenience Fee', '$_symbol${res['fee'] ?? '100.00'}'],
+          ['Total Charged', '$_symbol${res['total_debited']}'],
+          if (res['wallet_balance_after'] != null) ['New Balance', '$_symbol${res['wallet_balance_after']}'],
+          ['Reference', '${res['transaction_id']}'],
+        ],
+        token: (res['token'] ?? '').toString().isNotEmpty ? '${res['token']}' : null,
+        tokenLabel: 'EXAM PIN / SERIAL',
+      );
+    } catch (e) {
+      _snack(_errMsg(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _showReceipt(
     String title,
     List<List<String>> rows, {
     String? token,
+    String tokenLabel = 'YOUR TOKEN',
   }) {
     showModalBottomSheet(
       context: context,
@@ -546,7 +1001,7 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Column(children: [
-                  const Text('YOUR TOKEN', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+                  Text(tokenLabel, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 6),
                   SelectableText(token,
                       style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
@@ -649,67 +1104,67 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Bills & Power (Nigeria 🇳🇬 · NGN)',
+        title: const Text('Bills, TV, Exam & Top-Up',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Colors.white)),
         backgroundColor: isDark ? PayNoraColors.darkSurface : PayNoraColors.brandPrimary,
         iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
-        bottom: lockedOutsideNigeria
-            ? null
-            : TabBar(
-                controller: _tabs,
-                indicatorColor: PayNoraColors.brandSecondary,
-                labelColor: Colors.white,
-                unselectedLabelColor: Colors.white60,
-                labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
-                tabs: const [
-                  Tab(icon: Icon(Icons.phone_in_talk), text: 'Airtime'),
-                  Tab(icon: Icon(Icons.wifi), text: 'Data'),
-                  Tab(icon: Icon(Icons.bolt), text: 'Electricity'),
-                ],
-              ),
+        bottom: TabBar(
+          controller: _tabs,
+          indicatorColor: PayNoraColors.brandSecondary,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white60,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+          labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11),
+          tabs: const [
+            Tab(icon: Icon(Icons.phone_in_talk, size: 20), text: 'Airtime'),
+            Tab(icon: Icon(Icons.wifi, size: 20), text: 'Data'),
+            Tab(icon: Icon(Icons.bolt, size: 20), text: 'Power'),
+            Tab(icon: Icon(Icons.live_tv, size: 20), text: 'Cable TV'),
+            Tab(icon: Icon(Icons.school, size: 20), text: 'Exam'),
+          ],
+        ),
       ),
-      body: lockedOutsideNigeria
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: isDark ? PayNoraColors.darkCard : Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: isDark ? PayNoraColors.darkBorder : PayNoraColors.lightBorder),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.lock_outline_rounded, size: 54, color: PayNoraColors.warning),
-                      const SizedBox(height: 14),
-                      const Text(
-                        'Nigeria Only Service',
-                        style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Airtime, Mobile Data, and Electricity bill payments are currently locked to Nigerian (NG / NGN) accounts only.\n\nYour account country is $_country.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.grey, fontSize: 13, height: 1.5),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            )
-          : TabBarView(
-              controller: _tabs,
-              children: [
-                _airtimeTab(isDark),
-                _dataTab(isDark),
-                _electricityTab(isDark),
-              ],
-            ),
+      body: TabBarView(
+        controller: _tabs,
+        children: [
+          _airtimeTab(isDark),
+          lockedOutsideNigeria ? _nigeriaOnlyCard(isDark) : _dataTab(isDark),
+          lockedOutsideNigeria ? _nigeriaOnlyCard(isDark) : _electricityTab(isDark),
+          lockedOutsideNigeria ? _nigeriaOnlyCard(isDark) : _tvTab(isDark),
+          lockedOutsideNigeria ? _nigeriaOnlyCard(isDark) : _educationTab(isDark),
+        ],
+      ),
     );
   }
+
+  Widget _nigeriaOnlyCard(bool isDark) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: isDark ? PayNoraColors.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: isDark ? PayNoraColors.darkBorder : PayNoraColors.lightBorder),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_outline_rounded, size: 54, color: PayNoraColors.warning),
+                const SizedBox(height: 14),
+                const Text('Nigeria Only Service', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 8),
+                Text(
+                  'Nigerian Mobile Data, Electricity, Cable TV, and WAEC/JAMB PINs are available to Nigerian (NG / NGN) accounts.\n\nYour account country is $_country. You can still send International Airtime in the Airtime tab!',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.grey, fontSize: 13, height: 1.5),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 
   Widget _card(bool isDark, List<Widget> children) => Container(
         padding: const EdgeInsets.all(18),
@@ -827,97 +1282,328 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
 
   Widget _airtimeTab(bool isDark) {
     final quickAmounts = ['50', '100', '200', '500', '1000', '2000'];
+    final lockedOutsideNigeria = _profileLoaded && _country != 'NG';
 
     return ListView(padding: const EdgeInsets.all(20), children: [
       _card(isDark, [
-        _label('NIGERIAN PHONE NUMBER (LIVE NETWORK CHECK)'),
-        TextField(
-          controller: _airPhone,
-          keyboardType: TextInputType.phone,
-          onChanged: _onAirPhoneChanged,
-          decoration: const InputDecoration(
-            hintText: 'Enter 11-digit number (e.g. 0803 123 4567)',
-            prefixIcon: Icon(Icons.phone_android),
-          ),
-        ),
-        _networkStatusBadge(
-          name: _airOperatorName,
-          icon: _airOperatorIcon,
-          verified: _airVerified,
-          ported: _airPorted,
-          detecting: _airDetecting,
-          message: _airDetectMsg,
-          onChangeNetwork: () => _pickNetworkManually(
-            onPicked: (code, name, icon) => setState(() {
-              _airOperator = code;
-              _airOperatorName = name;
-              _airOperatorIcon = icon;
-              _airVerified = true;
-              _airPorted = false;
-              _airDetectMsg = 'Network confirmed manually by you.';
-            }),
-          ),
-        ),
-        const SizedBox(height: 18),
-        _label('AMOUNT (NGN)'),
-        TextField(
-          controller: _airAmount,
-          keyboardType: TextInputType.number,
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-          decoration: InputDecoration(prefixText: '$_symbol ', hintText: '0'),
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: quickAmounts
-              .map((a) => ActionChip(label: Text('$_symbol$a'), onPressed: () => setState(() => _airAmount.text = a)))
-              .toList(),
+        _label('AIRTIME DESTINATION'),
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment<bool>(value: false, label: Text('Nigeria 🇳🇬'), icon: Icon(Icons.phone_android)),
+            ButtonSegment<bool>(value: true, label: Text('International 🌍'), icon: Icon(Icons.public)),
+          ],
+          selected: {_isIntlAirtime},
+          onSelectionChanged: (s) {
+            if (lockedOutsideNigeria && !s.first) {
+              _snack('Local Nigerian VTU requires a Nigerian (NGN) account. Use International Airtime.');
+              return;
+            }
+            setState(() => _isIntlAirtime = s.first);
+            if (s.first && _intlCountries.isEmpty) _loadIntlCountries();
+          },
         ),
       ]),
-      _payButton(
-        'Buy $_symbol${_airAmount.text.isEmpty ? '0' : _airAmount.text} ${_airOperator ?? ''} Airtime',
-        _buyAirtime,
-      ),
+      if (!_isIntlAirtime) ...[
+        _card(isDark, [
+          _label('NIGERIAN PHONE NUMBER (LIVE NETWORK CHECK)'),
+          TextField(
+            controller: _airPhone,
+            keyboardType: TextInputType.phone,
+            onChanged: _onAirPhoneChanged,
+            decoration: const InputDecoration(
+              hintText: 'Enter 11-digit number (e.g. 0803 123 4567)',
+              prefixIcon: Icon(Icons.phone_android),
+            ),
+          ),
+          _networkStatusBadge(
+            name: _airOperatorName,
+            icon: _airOperatorIcon,
+            verified: _airVerified,
+            ported: _airPorted,
+            detecting: _airDetecting,
+            message: _airDetectMsg,
+            onChangeNetwork: () => _pickNetworkManually(
+              onPicked: (code, name, icon) => setState(() {
+                _airOperator = code;
+                _airOperatorName = name;
+                _airOperatorIcon = icon;
+                _airVerified = true;
+                _airPorted = false;
+                _airDetectMsg = 'Network confirmed manually by you.';
+              }),
+            ),
+          ),
+          const SizedBox(height: 18),
+          _label('AMOUNT (NGN)'),
+          TextField(
+            controller: _airAmount,
+            keyboardType: TextInputType.number,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+            decoration: InputDecoration(prefixText: '$_symbol ', hintText: '0'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: quickAmounts
+                .map((a) => ActionChip(label: Text('$_symbol$a'), onPressed: () => setState(() => _airAmount.text = a)))
+                .toList(),
+          ),
+        ]),
+        _payButton(
+          'Buy $_symbol${_airAmount.text.isEmpty ? '0' : _airAmount.text} ${_airOperator ?? ''} Airtime',
+          _buyAirtime,
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: TextButton.icon(
+            icon: const Text('🟣', style: TextStyle(fontSize: 14)),
+            label: const Text(
+              'Recharging SmileVoice or Smile 4G Account? Tap here',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+            onPressed: () {
+              setState(() {
+                _dataOperator = 'SMILE';
+                _dataOperatorName = 'Smile 4G LTE (Data & SmileVoice)';
+                _dataOperatorIcon = '🟣';
+                _dataVerified = true;
+                _dataCategory = 'All';
+                _dataDetectMsg = 'Enter your 10-digit Smile Account ID or 07020 phone number.';
+              });
+              _loadPlans('SMILE');
+              _tabs.animateTo(1);
+            },
+          ),
+        ),
+      ] else ...[
+        _card(isDark, [
+          _label('DESTINATION COUNTRY (150+ COUNTRIES)'),
+          if (_intlCountries.isEmpty && _loadingIntl)
+            const LinearProgressIndicator()
+          else
+            DropdownButtonFormField<String>(
+              value: _selectedIntlCountry?['code']?.toString(),
+              isExpanded: true,
+              decoration: const InputDecoration(border: OutlineInputBorder(), prefixIcon: Icon(Icons.flag_outlined)),
+              items: _intlCountries
+                  .map((c) => DropdownMenuItem<String>(
+                        value: '${c['code']}',
+                        child: Text('${c['name']} (+${c['prefix'] ?? ''}) · ${c['currency'] ?? ''}'),
+                      ))
+                  .toList(),
+              onChanged: (code) {
+                if (code == null) return;
+                final found = _intlCountries.firstWhere((c) => '${c['code']}' == code);
+                _intlPhone.text = '+${found['prefix'] ?? ''}';
+                _onIntlCountrySelected(Map<String, dynamic>.from(found as Map));
+              },
+            ),
+          if (_intlProductTypes.length > 1) ...[
+            const SizedBox(height: 14),
+            _label('TOP-UP CATEGORY'),
+            Wrap(
+              spacing: 8,
+              children: _intlProductTypes.map((pt) {
+                final ptId = '${pt['product_type_id']}';
+                final active = _selectedIntlProductTypeId == ptId;
+                return ChoiceChip(
+                  label: Text('${pt['name']}'),
+                  selected: active,
+                  selectedColor: PayNoraColors.brandSecondary,
+                  labelStyle: TextStyle(color: active ? Colors.white : null, fontWeight: FontWeight.w700),
+                  onSelected: (_) {
+                    setState(() => _selectedIntlProductTypeId = ptId);
+                    if (_selectedIntlCountry != null) {
+                      _loadIntlOperators('${_selectedIntlCountry!['code']}', ptId);
+                    }
+                  },
+                );
+              }).toList(),
+            ),
+          ],
+          if (_intlOperators.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _label('MOBILE NETWORK OPERATOR'),
+            DropdownButtonFormField<String>(
+              value: _selectedIntlOperator?['operator_id']?.toString(),
+              isExpanded: true,
+              decoration: const InputDecoration(border: OutlineInputBorder(), prefixIcon: Icon(Icons.cell_tower)),
+              items: _intlOperators
+                  .map((op) => DropdownMenuItem<String>(
+                        value: '${op['operator_id']}',
+                        child: Text('${op['name']}'),
+                      ))
+                  .toList(),
+              onChanged: (opId) {
+                if (opId == null) return;
+                final op = _intlOperators.firstWhere((o) => '${o['operator_id']}' == opId);
+                setState(() => _selectedIntlOperator = Map<String, dynamic>.from(op as Map));
+                _loadIntlVariations(opId, _selectedIntlProductTypeId);
+              },
+            ),
+          ],
+          const SizedBox(height: 14),
+          _label('RECIPIENT INTERNATIONAL PHONE NUMBER'),
+          TextField(
+            controller: _intlPhone,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(
+              hintText: '+${_selectedIntlCountry?['prefix'] ?? '233'} 24 123 4567',
+              prefixIcon: const Icon(Icons.phone_forwarded),
+            ),
+          ),
+        ]),
+        if (_loadingIntl)
+          const Padding(padding: EdgeInsets.only(bottom: 14), child: LinearProgressIndicator())
+        else if (_intlVariations.isNotEmpty)
+          _card(isDark, [
+            _label('SELECT INTERNATIONAL TOP-UP PACKAGE'),
+            ..._intlVariations.take(15).map((v) {
+              final active = _selectedIntlVariation?['variation_code'] == v['variation_code'];
+              return GestureDetector(
+                onTap: () => setState(() => _selectedIntlVariation = Map<String, dynamic>.from(v as Map)),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: active ? PayNoraColors.brandSecondary : (isDark ? PayNoraColors.darkBorder : PayNoraColors.lightBorder),
+                      width: active ? 2 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(child: Text('${v['name']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text('₦${v['total_ngn']}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                          Text('incl. ₦${v['fee_ngn']} FX fee', style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ]),
+        _payButton(
+          _selectedIntlVariation == null
+              ? 'Select International Package'
+              : 'Send Intl Top-Up (₦${_selectedIntlVariation!['total_ngn']})',
+          _buyIntlAirtime,
+        ),
+      ],
     ]);
   }
 
   Widget _dataTab(bool isDark) {
+    final isSmile = _dataOperator == 'SMILE';
+    final isSpectranet = _dataOperator == 'SPECTRANET';
+
     return ListView(padding: const EdgeInsets.all(20), children: [
       _card(isDark, [
-        _label('NIGERIAN PHONE NUMBER (LIVE NETWORK & PLANS)'),
+        _label('CHOOSE DATA OR 4G BROADBAND NETWORK'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _dataOperators.map((op) {
+            final code = op['code']!;
+            final active = _dataOperator == code;
+            final shortLabel = {
+              'MTN': 'MTN',
+              'AIRTEL': 'Airtel',
+              'GLO': 'Glo + SME',
+              '9MOBILE': '9mobile + SME',
+              'SMILE': 'Smile 4G',
+              'SPECTRANET': 'Spectranet',
+            }[code] ?? code;
+            return ChoiceChip(
+              label: Text('${op['icon'] ?? '📶'} $shortLabel'),
+              selected: active,
+              selectedColor: PayNoraColors.brandSecondary,
+              labelStyle: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+              ),
+              onSelected: (_) {
+                final changed = _dataOperator != code;
+                setState(() {
+                  _dataOperator = code;
+                  _dataOperatorName = op['name'];
+                  _dataOperatorIcon = op['icon'];
+                  _dataVerified = true;
+                  _dataPorted = false;
+                  _dataCategory = 'All';
+                  _dataDetectMsg = code == 'SMILE'
+                      ? 'Enter your 10-digit Smile Account ID or 07020 phone number.'
+                      : (code == 'SPECTRANET'
+                          ? 'Enter your phone number to receive your Spectranet Renewal PIN.'
+                          : 'Selected ${op['name']}.');
+                });
+                if (changed) _loadPlans(code);
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        _label(
+          isSmile
+              ? 'SMILE 10-DIGIT ACCOUNT ID OR 07020 PHONE'
+              : (isSpectranet
+                  ? 'PHONE NUMBER (RECEIVES SPECTRANET PIN)'
+                  : 'NIGERIAN PHONE NUMBER (LIVE NETWORK & PLANS)'),
+        ),
         TextField(
           controller: _dataPhone,
           keyboardType: TextInputType.phone,
-          onChanged: _onDataPhoneChanged,
-          decoration: const InputDecoration(
-            hintText: 'Enter 11-digit number (e.g. 0802 123 4567)',
-            prefixIcon: Icon(Icons.phone_android),
+          onChanged: (val) {
+            if (_dataOperator == 'SMILE' || _dataOperator == 'SPECTRANET') {
+              setState(() {});
+              return;
+            }
+            _onDataPhoneChanged(val);
+          },
+          decoration: InputDecoration(
+            hintText: isSmile
+                ? 'Enter 10-digit Smile Account ID or 07020...'
+                : 'Enter 11-digit number (e.g. 0802 123 4567)',
+            prefixIcon: Icon(isSmile || isSpectranet ? Icons.router_outlined : Icons.phone_android),
           ),
         ),
-        _networkStatusBadge(
-          name: _dataOperatorName,
-          icon: _dataOperatorIcon,
-          verified: _dataVerified,
-          ported: _dataPorted,
-          detecting: _dataDetecting,
-          message: _dataDetectMsg,
-          onChangeNetwork: () => _pickNetworkManually(
-            onPicked: (code, name, icon) {
-              final changed = _dataOperator != code;
-              setState(() {
-                _dataOperator = code;
-                _dataOperatorName = name;
-                _dataOperatorIcon = icon;
-                _dataVerified = true;
-                _dataPorted = false;
-                _dataDetectMsg = 'Network confirmed manually by you.';
-              });
-              if (changed) _loadPlans(code);
-            },
+        if (!isSmile && !isSpectranet)
+          _networkStatusBadge(
+            name: _dataOperatorName,
+            icon: _dataOperatorIcon,
+            verified: _dataVerified,
+            ported: _dataPorted,
+            detecting: _dataDetecting,
+            message: _dataDetectMsg,
+            onChangeNetwork: () => _pickNetworkManually(
+              onPicked: (code, name, icon) {
+                final changed = _dataOperator != code;
+                setState(() {
+                  _dataOperator = code;
+                  _dataOperatorName = name;
+                  _dataOperatorIcon = icon;
+                  _dataVerified = true;
+                  _dataPorted = false;
+                  _dataDetectMsg = 'Network confirmed manually by you.';
+                });
+                if (changed) _loadPlans(code);
+              },
+            ),
+          )
+        else if (_dataDetectMsg != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(_dataDetectMsg!, style: const TextStyle(fontSize: 11, color: Colors.grey)),
           ),
-        ),
       ]),
       if (_dataOperator != null)
         _card(isDark, [
@@ -1176,6 +1862,293 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
       _payButton(
         _meterType == 'PREPAID' ? 'Buy Token' : 'Pay Bill',
         _payElectricity,
+      ),
+    ]);
+  }
+
+  Widget _tvTab(bool isDark) {
+    final currentProv = _tvProviders.firstWhere(
+      (p) => '${p['id']}' == _tvServiceId,
+      orElse: () => _tvProviders.first,
+    );
+    final needsCard = currentProv['requires_smartcard'] != false;
+
+    return ListView(padding: const EdgeInsets.all(20), children: [
+      _card(isDark, [
+        _label('CHOOSE CABLE TV PROVIDER'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _tvProviders.map((p) {
+            final id = '${p['id']}';
+            final active = _tvServiceId == id;
+            return ChoiceChip(
+              label: Text('${p['icon'] ?? '📺'} ${p['short_name'] ?? p['name']}'),
+              selected: active,
+              selectedColor: PayNoraColors.brandSecondary,
+              labelStyle: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+              ),
+              onSelected: (_) {
+                if (_tvServiceId == id) return;
+                setState(() {
+                  _tvServiceId = id;
+                  _tvVerifiedInfo = null;
+                  _tvVerifyError = null;
+                });
+                _loadTvBouquets(id);
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        _label('${currentProv['label'] ?? 'SMARTCARD / IUC NUMBER'}'.toUpperCase()),
+        TextField(
+          controller: _tvSmartcard,
+          keyboardType: TextInputType.number,
+          onChanged: _onTvCardChanged,
+          decoration: InputDecoration(
+            hintText: needsCard ? 'Enter Smartcard / IUC number' : 'Enter 11-digit phone number',
+            prefixIcon: Icon(needsCard ? Icons.smart_display_outlined : Icons.phone_android),
+            suffixIcon: !needsCard
+                ? null
+                : (_verifyingTv
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    : IconButton(
+                        icon: const Icon(Icons.verified_outlined, color: PayNoraColors.brandSecondary),
+                        onPressed: _verifyTvCard,
+                      )),
+          ),
+        ),
+        if (_tvVerifyError != null) ...[
+          const SizedBox(height: 10),
+          Text(_tvVerifyError!, style: const TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.w600)),
+        ],
+        if (_tvVerifiedInfo != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: PayNoraColors.success.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: PayNoraColors.success.withOpacity(0.4)),
+            ),
+            child: Row(children: [
+              const Icon(Icons.verified_user, color: PayNoraColors.success),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Subscriber: ${_tvVerifiedInfo!['customer_name']}',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                  if ((_tvVerifiedInfo!['current_bouquet'] ?? '').toString().isNotEmpty)
+                    Text('Current Bouquet: ${_tvVerifiedInfo!['current_bouquet']}',
+                        style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  if ((_tvVerifiedInfo!['account_status'] ?? '').toString().isNotEmpty)
+                    Text('Status: ${_tvVerifiedInfo!['account_status']}',
+                        style: const TextStyle(fontSize: 11, color: PayNoraColors.success, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+            ]),
+          ),
+        ],
+      ]),
+      _card(isDark, [
+        _label('SELECT BOUQUET / PLAN · +₦100.00 CONVENIENCE FEE'),
+        if (_loadingTvBouquets)
+          const LinearProgressIndicator()
+        else
+          ..._tvBouquets.map((b) {
+            final active = _selectedTvBouquet?['variation_code'] == b['variation_code'];
+            return GestureDetector(
+              onTap: () => setState(() => _selectedTvBouquet = Map<String, dynamic>.from(b as Map)),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: active ? PayNoraColors.brandSecondary : (isDark ? PayNoraColors.darkBorder : PayNoraColors.lightBorder),
+                    width: active ? 2 : 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(child: Text('${b['name']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                    Text('$_symbol${b['amount']}', style: const TextStyle(fontWeight: FontWeight.w900)),
+                  ],
+                ),
+              ),
+            );
+          }),
+      ]),
+      _payButton(
+        _selectedTvBouquet == null
+            ? 'Select TV Bouquet'
+            : 'Pay $_symbol${_selectedTvBouquet!['amount']} (+₦100 Fee)',
+        _payTvSubscription,
+      ),
+    ]);
+  }
+
+  Widget _educationTab(bool isDark) {
+    final isJamb = _eduServiceId == 'jamb';
+
+    return ListView(padding: const EdgeInsets.all(20), children: [
+      _card(isDark, [
+        _label('EXAMINATION BODY'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _eduServices.map((s) {
+            final id = '${s['id']}';
+            final active = _eduServiceId == id;
+            return ChoiceChip(
+              label: Text('${s['icon'] ?? '🎓'} ${s['short_name'] ?? s['name']}'),
+              selected: active,
+              selectedColor: PayNoraColors.brandSecondary,
+              labelStyle: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: active ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+              ),
+              onSelected: (_) {
+                if (_eduServiceId == id) return;
+                setState(() {
+                  _eduServiceId = id;
+                  _jambVerifiedInfo = null;
+                  _jambVerifyError = null;
+                });
+                _loadEduVariations(id);
+              },
+            );
+          }).toList(),
+        ),
+        if (isJamb) ...[
+          const SizedBox(height: 16),
+          _label('10-DIGIT JAMB PROFILE ID (LIVE CANDIDATE CHECK)'),
+          TextField(
+            controller: _jambProfileCtrl,
+            keyboardType: TextInputType.number,
+            onChanged: (val) {
+              _jambDebounce?.cancel();
+              setState(() {
+                _jambVerifiedInfo = null;
+                _jambVerifyError = null;
+              });
+              if (val.replaceAll(RegExp(r'\D'), '').length >= 10) {
+                _jambDebounce = Timer(const Duration(milliseconds: 500), _verifyJamb);
+              }
+            },
+            decoration: InputDecoration(
+              hintText: 'Enter 10-digit JAMB Profile ID',
+              prefixIcon: const Icon(Icons.badge_outlined),
+              suffixIcon: _verifyingJamb
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                    )
+                  : IconButton(
+                      icon: const Icon(Icons.verified_outlined, color: PayNoraColors.brandSecondary),
+                      onPressed: _verifyJamb,
+                    ),
+            ),
+          ),
+          if (_jambVerifyError != null) ...[
+            const SizedBox(height: 8),
+            Text(_jambVerifyError!, style: const TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.w600)),
+          ],
+          if (_jambVerifiedInfo != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: PayNoraColors.success.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: PayNoraColors.success.withOpacity(0.4)),
+              ),
+              child: Row(children: [
+                const Icon(Icons.verified_user, color: PayNoraColors.success),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text('Candidate: ${_jambVerifiedInfo!['customer_name']}',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                ),
+              ]),
+            ),
+          ],
+        ],
+        const SizedBox(height: 16),
+        _label('CANDIDATE PHONE NUMBER (RECEIVES PIN)'),
+        TextField(
+          controller: _eduPhone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            hintText: '0803 123 4567',
+            prefixIcon: Icon(Icons.phone_android),
+          ),
+        ),
+      ]),
+      _card(isDark, [
+        _label('SELECT EXAM PIN PACKAGE · +₦100.00 CONVENIENCE FEE'),
+        if (_loadingEduVariations)
+          const LinearProgressIndicator()
+        else
+          ..._eduVariations.map((v) {
+            final active = _selectedEduVariation?['variation_code'] == v['variation_code'];
+            return GestureDetector(
+              onTap: () => setState(() => _selectedEduVariation = Map<String, dynamic>.from(v as Map)),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: active ? PayNoraColors.brandSecondary : (isDark ? PayNoraColors.darkBorder : PayNoraColors.lightBorder),
+                    width: active ? 2 : 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(child: Text('${v['name']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                    Text('$_symbol${v['amount']}', style: const TextStyle(fontWeight: FontWeight.w900)),
+                  ],
+                ),
+              ),
+            );
+          }),
+        if (!isJamb) ...[
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Quantity', style: TextStyle(fontWeight: FontWeight.w700)),
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: _eduQuantity > 1 ? () => setState(() => _eduQuantity--) : null,
+                    icon: const Icon(Icons.remove_circle_outline),
+                  ),
+                  Text('$_eduQuantity', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  IconButton(
+                    onPressed: _eduQuantity < 5 ? () => setState(() => _eduQuantity++) : null,
+                    icon: const Icon(Icons.add_circle_outline),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ]),
+      _payButton(
+        _selectedEduVariation == null
+            ? 'Select Exam PIN'
+            : 'Buy Exam PIN ($_symbol${((double.tryParse('${_selectedEduVariation!['amount']}') ?? 0) * _eduQuantity).toStringAsFixed(2)} + ₦100)',
+        _payEducationPin,
       ),
     ]);
   }

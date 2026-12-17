@@ -381,6 +381,16 @@ class ApiService {
     return (res.data['operators'] as List<dynamic>?) ?? [];
   }
 
+  Future<List<dynamic>> getDataOperators([String country = 'NG']) async {
+    final res = await _dio.get('/bills/data-operators', queryParameters: {'country': country});
+    return (res.data['operators'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> verifySmileAccount(String accountOrPhone) async {
+    final res = await _dio.post('/bills/smile/verify', data: {'account_or_phone': accountOrPhone});
+    return res.data;
+  }
+
   Future<List<dynamic>> getDataPlans(String operatorCode, [String country = 'NG']) async {
     final res = await _dio.get('/bills/data-plans', queryParameters: {'operator_code': operatorCode, 'country': country});
     return (res.data['plans'] as List<dynamic>?) ?? [];
@@ -535,5 +545,155 @@ class ApiService {
       options: Options(headers: headers),
     );
     return (res.data['transactions'] as List<dynamic>?) ?? [];
+  }
+
+  // Cable TV Subscriptions (DStv, GOtv, StarTimes, Showmax)
+  Future<List<dynamic>> getTvProviders() async {
+    final res = await _dio.get('/bills/tv/providers');
+    return (res.data['providers'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getTvBouquets(String serviceId) async {
+    final res = await _dio.get('/bills/tv/bouquets', queryParameters: {'service_id': serviceId});
+    return (res.data['bouquets'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> verifyTvSmartcard({
+    required String serviceId,
+    required String smartcardNumber,
+  }) async {
+    final res = await _dio.post('/bills/tv/verify', data: {
+      'service_id': serviceId,
+      'smartcard_number': smartcardNumber,
+    });
+    return res.data;
+  }
+
+  Future<Map<String, dynamic>> purchaseTvSubscription({
+    required String serviceId,
+    required String smartcardNumber,
+    required String variationCode,
+    required String amount,
+    String subscriptionType = 'change',
+    String? customerName,
+  }) async {
+    final headers = await _authHeaders();
+    final res = await _dio.post(
+      '/bills/tv/pay',
+      data: {
+        'service_id': serviceId,
+        'smartcard_number': smartcardNumber,
+        'variation_code': variationCode,
+        'amount': amount,
+        'subscription_type': subscriptionType,
+        if (customerName != null) 'customer_name': customerName,
+      },
+      options: Options(headers: headers),
+    );
+    return res.data;
+  }
+
+  // Education Exam PINs (WAEC Result, WAEC Registration, JAMB UTME/DE)
+  Future<List<dynamic>> getEducationServices() async {
+    final res = await _dio.get('/bills/education/services');
+    return (res.data['services'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getEducationVariations(String serviceId) async {
+    final res = await _dio.get('/bills/education/variations', queryParameters: {'service_id': serviceId});
+    return (res.data['variations'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> verifyJambProfile({
+    required String profileId,
+    required String variationCode,
+  }) async {
+    final res = await _dio.post('/bills/education/verify', data: {
+      'profile_id': profileId,
+      'variation_code': variationCode,
+    });
+    return res.data;
+  }
+
+  Future<Map<String, dynamic>> purchaseEducationPin({
+    required String serviceId,
+    required String variationCode,
+    required String amount,
+    required String phone,
+    String? profileId,
+    int quantity = 1,
+  }) async {
+    final headers = await _authHeaders();
+    final res = await _dio.post(
+      '/bills/education/pay',
+      data: {
+        'service_id': serviceId,
+        'variation_code': variationCode,
+        'amount': amount,
+        'phone': phone,
+        if (profileId != null && profileId.isNotEmpty) 'profile_id': profileId,
+        'quantity': quantity,
+      },
+      options: Options(headers: headers),
+    );
+    return res.data;
+  }
+
+  // International Airtime (150+ Countries via VTpass foreign-airtime)
+  Future<List<dynamic>> getIntlAirtimeCountries() async {
+    final res = await _dio.get('/bills/intl-airtime/countries');
+    return (res.data['countries'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getIntlAirtimeProductTypes(String countryCode) async {
+    final res = await _dio.get('/bills/intl-airtime/product-types', queryParameters: {'country_code': countryCode});
+    return (res.data['product_types'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getIntlAirtimeOperators(String countryCode, String productTypeId) async {
+    final res = await _dio.get('/bills/intl-airtime/operators', queryParameters: {
+      'country_code': countryCode,
+      'product_type_id': productTypeId,
+    });
+    return (res.data['operators'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getIntlAirtimeVariations(String operatorId, String productTypeId, String currency) async {
+    final res = await _dio.get('/bills/intl-airtime/variations', queryParameters: {
+      'operator_id': operatorId,
+      'product_type_id': productTypeId,
+      'currency': currency,
+    });
+    return (res.data['variations'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> purchaseIntlAirtime({
+    required String countryCode,
+    required String operatorId,
+    String? operatorName,
+    required String productTypeId,
+    required String variationCode,
+    required String recipientPhone,
+    required String amountNgn,
+    String? foreignAmount,
+    String countryCurrency = 'USD',
+  }) async {
+    final headers = await _authHeaders();
+    final res = await _dio.post(
+      '/bills/intl-airtime/pay',
+      data: {
+        'country_code': countryCode,
+        'operator_id': operatorId,
+        if (operatorName != null) 'operator_name': operatorName,
+        'product_type_id': productTypeId,
+        'variation_code': variationCode,
+        'recipient_phone': recipientPhone,
+        'amount_ngn': amountNgn,
+        if (foreignAmount != null) 'foreign_amount': foreignAmount,
+        'country_currency': countryCurrency,
+      },
+      options: Options(headers: headers),
+    );
+    return res.data;
   }
 }
