@@ -762,6 +762,50 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     }
   }
 
+  static const Map<String, List<Map<String, String>>> _clientTvFallback = {
+    'dstv': [
+      {'variation_code': 'dstv-padi', 'name': 'DStv Padi', 'amount': '4400.00'},
+      {'variation_code': 'dstv-yanga', 'name': 'DStv Yanga', 'amount': '6000.00'},
+      {'variation_code': 'dstv-confam', 'name': 'DStv Confam', 'amount': '11000.00'},
+      {'variation_code': 'dstv79', 'name': 'DStv Compact', 'amount': '19000.00'},
+      {'variation_code': 'dstv7', 'name': 'DStv Compact Plus', 'amount': '30000.00'},
+      {'variation_code': 'dstv3', 'name': 'DStv Premium', 'amount': '44500.00'},
+    ],
+    'gotv': [
+      {'variation_code': 'gotv-smallie', 'name': 'GOtv Smallie', 'amount': '1900.00'},
+      {'variation_code': 'gotv-jinja', 'name': 'GOtv Jinja', 'amount': '3900.00'},
+      {'variation_code': 'gotv-jolli', 'name': 'GOtv Jolli', 'amount': '5800.00'},
+      {'variation_code': 'gotv-max', 'name': 'GOtv Max', 'amount': '8500.00'},
+      {'variation_code': 'gotv-supa', 'name': 'GOtv Supa', 'amount': '11400.00'},
+    ],
+    'startimes': [
+      {'variation_code': 'nova', 'name': 'StarTimes Nova (Monthly)', 'amount': '1900.00'},
+      {'variation_code': 'basic', 'name': 'StarTimes Basic (Monthly)', 'amount': '3700.00'},
+      {'variation_code': 'smart', 'name': 'StarTimes Smart (Monthly)', 'amount': '4700.00'},
+      {'variation_code': 'classic', 'name': 'StarTimes Classic (Monthly)', 'amount': '5500.00'},
+      {'variation_code': 'super', 'name': 'StarTimes Super (Monthly)', 'amount': '9000.00'},
+    ],
+    'showmax': [
+      {'variation_code': 'mobile_only', 'name': 'Showmax Mobile Only (Monthly)', 'amount': '1600.00'},
+      {'variation_code': 'full', 'name': 'Showmax Entertainment All Devices', 'amount': '3500.00'},
+      {'variation_code': 'sports_mobile_only', 'name': 'Showmax Premier League Mobile', 'amount': '3200.00'},
+    ],
+  };
+
+  static const Map<String, List<Map<String, String>>> _clientEduFallback = {
+    'waec': [
+      {'variation_code': 'waecdirect', 'name': 'WAEC Result Checker PIN (WASSCE/GCE)', 'amount': '3800.00'},
+    ],
+    'waec-registration': [
+      {'variation_code': 'waec-registraion', 'name': 'WAEC Private Candidate Registration PIN', 'amount': '28500.00'},
+    ],
+    'jamb': [
+      {'variation_code': 'utme-no-mock', 'name': 'JAMB UTME Registration PIN (Without Mock)', 'amount': '6200.00'},
+      {'variation_code': 'utme-mock', 'name': 'JAMB UTME Registration PIN (With Mock)', 'amount': '7700.00'},
+      {'variation_code': 'de', 'name': 'JAMB Direct Entry (DE) Registration PIN', 'amount': '5700.00'},
+    ],
+  };
+
   // ---------- Cable TV Actions ----------
   Future<void> _loadTvBouquets(String serviceId) async {
     setState(() {
@@ -772,13 +816,22 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     try {
       final list = await _api.getTvBouquets(serviceId);
       if (!mounted) return;
+      final resolved = list.isNotEmpty ? list : (_clientTvFallback[serviceId] ?? []);
       setState(() {
-        _tvBouquets = list;
-        if (list.isNotEmpty) {
-          _selectedTvBouquet = Map<String, dynamic>.from(list.first as Map);
+        _tvBouquets = resolved;
+        if (resolved.isNotEmpty) {
+          _selectedTvBouquet = Map<String, dynamic>.from(resolved.first as Map);
         }
       });
     } catch (_) {
+      if (!mounted) return;
+      final fallback = _clientTvFallback[serviceId] ?? [];
+      setState(() {
+        _tvBouquets = fallback;
+        if (fallback.isNotEmpty) {
+          _selectedTvBouquet = Map<String, dynamic>.from(fallback.first);
+        }
+      });
     } finally {
       if (mounted) setState(() => _loadingTvBouquets = false);
     }
@@ -880,13 +933,22 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     try {
       final list = await _api.getEducationVariations(serviceId);
       if (!mounted) return;
+      final resolved = list.isNotEmpty ? list : (_clientEduFallback[serviceId] ?? []);
       setState(() {
-        _eduVariations = list;
-        if (list.isNotEmpty) {
-          _selectedEduVariation = Map<String, dynamic>.from(list.first as Map);
+        _eduVariations = resolved;
+        if (resolved.isNotEmpty) {
+          _selectedEduVariation = Map<String, dynamic>.from(resolved.first as Map);
         }
       });
     } catch (_) {
+      if (!mounted) return;
+      final fallback = _clientEduFallback[serviceId] ?? [];
+      setState(() {
+        _eduVariations = fallback;
+        if (fallback.isNotEmpty) {
+          _selectedEduVariation = Map<String, dynamic>.from(fallback.first);
+        }
+      });
     } finally {
       if (mounted) setState(() => _loadingEduVariations = false);
     }
@@ -2055,6 +2117,28 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
                       icon: const Icon(Icons.verified_outlined, color: PayNoraColors.brandSecondary),
                       onPressed: _verifyJamb,
                     ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: PayNoraColors.brandSecondary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: PayNoraColors.brandSecondary.withOpacity(0.3)),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 16, color: PayNoraColors.brandSecondary),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'No code yet? Text NIN <your 11-digit NIN> to 55019 or 66019 (or dial *55019*1*NIN#) to get your 10-digit JAMB Profile Code first, then pay here to receive your official JAMB registration e-PIN.',
+                    style: TextStyle(fontSize: 11, height: 1.35),
+                  ),
+                ),
+              ],
             ),
           ),
           if (_jambVerifyError != null) ...[
