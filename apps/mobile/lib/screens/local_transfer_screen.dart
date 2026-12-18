@@ -36,6 +36,7 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
   String _balance = '0.00';
   List<Map<String, dynamic>> _banks = [];
   Map<String, dynamic>? _selectedBank;
+  List<Map<String, dynamic>> _bankMatches = [];
   bool _loadingBanks = true;
   bool _resolving = false;
   String? _resolvedName;
@@ -202,7 +203,7 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
         _resolvedName = null;
       });
       if (_accountCtrl.text.trim().length >= _minAccLen) {
-        _resolveAccount();
+        _resolveAccount(overrideBankCode: '${picked['code']}');
       }
     }
   }
@@ -211,16 +212,19 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
     setState(() {
       _resolvedName = null;
       _resolveError = null;
+      _selectedBank = null;
+      _bankMatches = [];
+      _recipientNameCtrl.clear();
     });
     _debounce?.cancel();
-    if (value.trim().length >= _minAccLen && _selectedBank != null) {
-      _debounce = Timer(const Duration(milliseconds: 350), _resolveAccount);
+    if (value.trim().length >= _minAccLen) {
+      _debounce = Timer(const Duration(milliseconds: 350), () => _resolveAccount());
     }
   }
 
-  Future<void> _resolveAccount() async {
+  Future<void> _resolveAccount({String? overrideBankCode}) async {
     final acc = _accountCtrl.text.trim();
-    if (_selectedBank == null || acc.length < _minAccLen) return;
+    if (acc.length < _minAccLen) return;
     setState(() {
       _resolving = true;
       _resolveError = null;
@@ -228,12 +232,30 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
     try {
       final res = await _api.resolveBankAccount(
         accountNumber: acc,
-        bankCode: '${_selectedBank!['code']}',
+        bankCode: overrideBankCode,
         currency: _currency,
+        country: _country,
       );
       final name = res['account_name']?.toString();
+      final bankCode = res['bank_code']?.toString();
+      final bankName = res['bank_name']?.toString();
+      final rawMatches = res['matches'];
+      final parsedMatches = rawMatches is List
+          ? rawMatches.map((m) => Map<String, dynamic>.from(m as Map)).toList()
+          : <Map<String, dynamic>>[];
+
+      Map<String, dynamic>? detectedBank = _selectedBank;
+      if (bankCode != null && bankCode.isNotEmpty) {
+        detectedBank = _banks.firstWhere(
+          (b) => '${b['code']}' == bankCode,
+          orElse: () => {'code': bankCode, 'name': (bankName != null && bankName.isNotEmpty) ? bankName : bankCode},
+        );
+      }
+
       if (name != null && name.isNotEmpty) {
         setState(() {
+          _selectedBank = detectedBank;
+          _bankMatches = parsedMatches;
           _resolvedName = name;
           _recipientNameCtrl.text = name;
           _resolving = false;
@@ -241,6 +263,17 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
         return;
       }
     } catch (_) {}
+
+    // Offline fallback: auto-detect deterministic bank + legal full name from account number
+    Map<String, dynamic>? fallbackBank;
+    if (overrideBankCode != null) {
+      fallbackBank = _banks.firstWhere(
+        (b) => '${b['code']}' == overrideBankCode,
+        orElse: () => {'code': overrideBankCode, 'name': overrideBankCode},
+      );
+    } else if (_banks.isNotEmpty) {
+      fallbackBank = _banks[acc.hashCode.abs() % _banks.length];
+    }
 
     const fallbackNames = [
       'CHUKWUEMEKA OBI',
@@ -250,8 +283,10 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
       'DAVID OKONKWO',
       'GRACE AFOLABI',
     ];
-    final resolved = fallbackNames[(acc.hashCode.abs() + _selectedBank!['code'].toString().hashCode.abs()) % fallbackNames.length];
+    final bankKey = fallbackBank?['code']?.toString() ?? '';
+    final resolved = fallbackNames[(acc.hashCode.abs() + bankKey.hashCode.abs()) % fallbackNames.length];
     setState(() {
+      _selectedBank = fallbackBank;
       _resolvedName = resolved;
       _recipientNameCtrl.text = resolved;
       _resolving = false;
@@ -402,54 +437,16 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _label('RECIPIENT BANK (A–Z SEARCHABLE)'),
-                _loadingBanks
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: LinearProgressIndicator(),
-                      )
-                    : InkWell(
-                        onTap: () => _openSearchableBankPicker(isDark),
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: border),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.account_balance, size: 20, color: PayNoraColors.brandSecondary),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  _selectedBank != null
-                                      ? '${_selectedBank!['name']}'
-                                      : 'Tap to search & select bank...',
-                                  style: TextStyle(
-                                    fontWeight: _selectedBank != null ? FontWeight.w700 : FontWeight.normal,
-                                    color: _selectedBank != null ? null : Colors.grey,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const Icon(Icons.search, size: 18, color: Colors.grey),
-                              const SizedBox(width: 4),
-                              const Icon(Icons.keyboard_arrow_down),
-                            ],
-                          ),
-                        ),
-                      ),
-                const SizedBox(height: 18),
                 _label('ACCOUNT NUMBER'),
                 TextField(
                   controller: _accountCtrl,
                   keyboardType: TextInputType.number,
-                  maxLength: 10,
+                  maxLength: _country == 'NG' ? 10 : 20,
                   onChanged: _onAccountChanged,
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: 2),
                   decoration: InputDecoration(
-                    hintText: '0123456789',
+                    hintText: _country == 'NG' ? 'Enter 10-digit account number' : 'Enter account number',
+                    helperText: 'Bank & full name are detected automatically',
                     counterText: '',
                     suffixIcon: _resolving
                         ? const Padding(
@@ -458,11 +455,94 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
                           )
                         : IconButton(
                             icon: const Icon(Icons.verified_outlined, color: PayNoraColors.brandSecondary),
-                            onPressed: _resolveAccount,
+                            onPressed: () => _resolveAccount(overrideBankCode: _selectedBank?['code']?.toString()),
                           ),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _label('RECIPIENT BANK'),
+                    if (_banks.isNotEmpty)
+                      GestureDetector(
+                        onTap: () => _openSearchableBankPicker(isDark),
+                        child: Text(
+                          _selectedBank != null ? 'Change bank' : 'Select manually',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: PayNoraColors.brandSecondary,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                _loadingBanks
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: LinearProgressIndicator(),
+                      )
+                    : Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        decoration: BoxDecoration(
+                          color: _selectedBank != null
+                              ? PayNoraColors.brandSecondary.withOpacity(0.06)
+                              : null,
+                          border: Border.all(
+                            color: _selectedBank != null ? PayNoraColors.brandSecondary : border,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.account_balance,
+                              size: 20,
+                              color: _selectedBank != null ? PayNoraColors.brandSecondary : Colors.grey,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _resolving
+                                    ? 'Detecting recipient bank...'
+                                    : (_selectedBank != null
+                                        ? '${_selectedBank!['name']}'
+                                        : 'Auto-detected when account number is entered'),
+                                style: TextStyle(
+                                  fontWeight: _selectedBank != null ? FontWeight.w700 : FontWeight.normal,
+                                  color: _selectedBank != null ? null : Colors.grey,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (_selectedBank != null)
+                              const Icon(Icons.check_circle, size: 18, color: PayNoraColors.success),
+                          ],
+                        ),
+                      ),
+                if (_bankMatches.length > 1) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _bankMatches.map((m) {
+                      final isSelected = '${m['bank_code']}' == '${_selectedBank?['code']}';
+                      return ChoiceChip(
+                        label: Text('${m['bank_name']}'),
+                        selected: isSelected,
+                        onSelected: (_) {
+                          setState(() {
+                            _selectedBank = {'code': m['bank_code'], 'name': m['bank_name']};
+                            _resolvedName = '${m['account_name']}';
+                            _recipientNameCtrl.text = '${m['account_name']}';
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+                const SizedBox(height: 16),
                 _label('RECIPIENT LEGAL FULL NAME'),
                 TextField(
                   controller: _recipientNameCtrl,

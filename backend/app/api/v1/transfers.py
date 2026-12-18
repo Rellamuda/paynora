@@ -36,8 +36,9 @@ class SelectRecipientCurrencyRequest(BaseModel):
 
 class ResolveAccountRequest(BaseModel):
     account_number: str
-    account_bank: str
+    account_bank: Optional[str] = None
     currency: str = "NGN"
+    country: Optional[str] = None
 
 class DisbursePayoutRequest(BaseModel):
     account_bank: str
@@ -70,12 +71,13 @@ async def list_supported_banks(country: str = "NG"):
 
 @router.post("/resolve-account")
 async def resolve_bank_account(payload: ResolveAccountRequest):
-    """Real-time account resolution endpoint verifying beneficiary legal name."""
+    """Real-time account resolution endpoint verifying beneficiary bank & legal full name from account number."""
     from app.providers.banking import BankingEngine
     result = await BankingEngine.resolve_account(
         account_number=payload.account_number,
         bank_code=payload.account_bank,
-        currency=payload.currency
+        currency=payload.currency,
+        country=payload.country,
     )
     if result.get("status") == "ERROR":
         raise HTTPException(status_code=400, detail=result.get("message", "Account verification failed"))

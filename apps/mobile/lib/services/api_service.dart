@@ -359,13 +359,15 @@ class ApiService {
 
   Future<Map<String, dynamic>> resolveBankAccount({
     required String accountNumber,
-    required String bankCode,
+    String? bankCode,
     String currency = 'NGN',
+    String? country,
   }) async {
     final res = await _dio.post('/transfers/resolve-account', data: {
       'account_number': accountNumber,
-      'account_bank': bankCode,
+      if (bankCode != null && bankCode.isNotEmpty) 'account_bank': bankCode,
       'currency': currency,
+      if (country != null && country.isNotEmpty) 'country': country,
     });
     return res.data;
   }

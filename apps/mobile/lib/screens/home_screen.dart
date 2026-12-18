@@ -477,12 +477,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       _actionButton(
-                        icon: Icons.bolt_rounded,
-                        label: 'Electricity',
-                        color: const Color(0xFFEAB308),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 2))),
-                      ),
-                      _actionButton(
                         icon: Icons.add_circle_outline,
                         label: 'Deposit',
                         color: isDark ? const Color(0xFF38BDF8) : PayNoraColors.brandPrimary,
@@ -500,29 +494,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         color: const Color(0xFFF59E0B),
                         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RecipientsScreen())),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
                       _actionButton(
-                        icon: Icons.live_tv_rounded,
-                        label: 'Cable TV',
-                        color: const Color(0xFF6366F1),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 3))),
-                      ),
-                      _actionButton(
-                        icon: Icons.school_rounded,
-                        label: 'Education',
-                        color: const Color(0xFF10B981),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 4))),
-                      ),
-                      _actionButton(
-                        icon: Icons.public_rounded,
-                        label: 'Intl Airtime',
-                        color: const Color(0xFFF97316),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 0, initialIntlAirtime: true))),
+                        icon: Icons.grid_view_rounded,
+                        label: 'More',
+                        color: const Color(0xFF64748B),
+                        onTap: () => _showMoreActionsSheet(context),
                       ),
                     ],
                   ),
@@ -771,6 +747,87 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
+    );
+  }
+
+  void _showMoreActionsSheet(BuildContext context) {
+    final isDark = ThemeNotifier.instance.isDarkMode;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? PayNoraColors.darkSurface : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: Colors.grey.withOpacity(0.35),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Text(
+              'More Services',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: isDark ? PayNoraColors.darkTextPrimary : PayNoraColors.lightTextPrimary,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _actionButton(
+                  icon: Icons.bolt_rounded,
+                  label: 'Electricity',
+                  color: const Color(0xFFEAB308),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 2)));
+                  },
+                ),
+                _actionButton(
+                  icon: Icons.live_tv_rounded,
+                  label: 'Cable TV',
+                  color: const Color(0xFF6366F1),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 3)));
+                  },
+                ),
+                _actionButton(
+                  icon: Icons.school_rounded,
+                  label: 'Education',
+                  color: const Color(0xFF10B981),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 4)));
+                  },
+                ),
+                _actionButton(
+                  icon: Icons.receipt_long_rounded,
+                  label: 'All Bills',
+                  color: PayNoraColors.brandSecondary,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 0)));
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
