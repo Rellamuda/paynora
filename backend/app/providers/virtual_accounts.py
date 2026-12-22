@@ -166,14 +166,22 @@ async def provision_virtual_account(
 
     if prov == "POLARIS":
         res = await _create_polaris_va(user, bvn=bvn)
-        if res.get("status") != "SUCCESS" and settings.PAYSTACK_SECRET_KEY:
-            fallback = await _create_paystack_dva(user, preferred_bank=paystack_bank)
-            if fallback.get("status") == "SUCCESS":
-                res = fallback
-        if res.get("status") != "SUCCESS" and bvn and settings.FLW_SECRET_KEY:
-            fallback = await _create_flutterwave_va(user, bvn=bvn)
-            if fallback.get("status") == "SUCCESS":
-                res = fallback
+        if res.get("status") != "SUCCESS":
+            polaris_err = {
+                "message": res.get("message"),
+                "raw": res.get("raw"),
+            }
+            print(f"[VirtualAccounts] Polaris VA failed for {user_id}: {polaris_err}")
+            if settings.PAYSTACK_SECRET_KEY:
+                fallback = await _create_paystack_dva(user, preferred_bank=paystack_bank)
+                if fallback.get("status") == "SUCCESS":
+                    fallback["polaris_error"] = polaris_err
+                    res = fallback
+            if res.get("status") != "SUCCESS" and bvn and settings.FLW_SECRET_KEY:
+                fallback = await _create_flutterwave_va(user, bvn=bvn)
+                if fallback.get("status") == "SUCCESS":
+                    fallback["polaris_error"] = polaris_err
+                    res = fallback
     elif prov == "FLUTTERWAVE":
         res = await _create_flutterwave_va(user, bvn=bvn)
         if res.get("status") != "SUCCESS" and PolarisVulteClient.is_configured():
