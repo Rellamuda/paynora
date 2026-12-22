@@ -106,26 +106,19 @@ async def register_user(payload: UserRegisterRequest):
             try:
                 from app.providers.virtual_accounts import provision_virtual_account
                 clean_bvn = (payload.bvn or "").strip()
-                va_res = None
-                if len(clean_bvn) == 11 and clean_bvn.isdigit():
-                    va_res = await provision_virtual_account(
-                        user=user,
-                        preferred_provider="FLUTTERWAVE",
-                        preferred_bank="titan-paystack",
-                        bvn=clean_bvn,
-                    )
-                else:
+                valid_bvn = clean_bvn if len(clean_bvn) == 11 and clean_bvn.isdigit() else None
+                va_res = await provision_virtual_account(
+                    user=user,
+                    preferred_provider="POLARIS",
+                    preferred_bank="polaris-vulte",
+                    bvn=valid_bvn,
+                )
+                if va_res.get("status") != "SUCCESS":
                     va_res = await provision_virtual_account(
                         user=user,
                         preferred_provider="PAYSTACK",
-                        preferred_bank="titan-paystack",
+                        preferred_bank="wema-bank",
                     )
-                    if va_res.get("status") != "SUCCESS":
-                        va_res = await provision_virtual_account(
-                            user=user,
-                            preferred_provider="PAYSTACK",
-                            preferred_bank="wema-bank",
-                        )
                 if va_res and va_res.get("status") == "SUCCESS" and va_res.get("account_number"):
                     user["account_number"] = va_res["account_number"]
                     user["bank_name"] = va_res.get("bank_name")
