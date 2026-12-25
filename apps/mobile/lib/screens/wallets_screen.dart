@@ -86,7 +86,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
               const Text('Get Your Bank Account Number (NUBAN)', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
               const SizedBox(height: 6),
               const Text(
-                'Receive bank transfers directly from OPay, GTBank, Access, Zenith, Kuda, or any Nigerian bank straight into your SendMoni NGN wallet.',
+                'Receive bank transfers directly from OPay, GTBank, Access, Zenith, Kuda, or any Nigerian bank straight into your MerryPay NGN wallet.',
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 16),
@@ -332,7 +332,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
                           ));
                         }
 
-                        // Open in-app dedicated checkout WebView directly inside SendMoni
+                        // Open in-app dedicated checkout WebView directly inside MerryPay
                         final bool? completed = await Navigator.push<bool>(
                           this.context,
                           MaterialPageRoute(

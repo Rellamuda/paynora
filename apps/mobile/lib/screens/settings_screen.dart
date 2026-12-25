@@ -65,7 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
 
       final didAuth = await _localAuth.authenticate(
-        localizedReason: 'Place your finger on the sensor to enable SendMoni Fingerprint Sign-In',
+        localizedReason: 'Place your finger on the sensor to enable MerryPay Fingerprint Sign-In',
         options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
       );
       if (!didAuth) return;
@@ -407,7 +407,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         content: const Text(
-          'This action permanently deletes your SendMoni profile, assigned 10-digit Account Number, SendMoni Tag, wallets, and personal data in compliance with Apple App Store Guideline 5.1.1(v) and Google Play User Data Policy.\n\nAre you sure you want to permanently delete your account?',
+          'This action permanently deletes your MerryPay profile, assigned 10-digit Account Number, MerryPay Tag, wallets, and personal data in compliance with Apple App Store Guideline 5.1.1(v) and Google Play User Data Policy.\n\nAre you sure you want to permanently delete your account?',
           style: TextStyle(fontSize: 13, height: 1.45),
         ),
         actions: [
@@ -427,7 +427,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     setState(() => _deleting = false);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Your SendMoni account and personal data have been permanently deleted.')),
+      const SnackBar(content: Text('Your MerryPay account and personal data have been permanently deleted.')),
     );
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -438,7 +438,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = ThemeNotifier.instance.isDarkMode;
-    final firstName = (_profile?['first_name'] ?? 'SendMoni').toString();
+    final firstName = (_profile?['first_name'] ?? 'MerryPay').toString();
     final lastName = (_profile?['last_name'] ?? 'Customer').toString();
     final fullName = '$firstName $lastName'.trim();
     final initials = '${firstName.isNotEmpty ? firstName[0] : 'P'}${lastName.isNotEmpty ? lastName[0] : 'C'}'.toUpperCase();
@@ -492,9 +492,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
                 const Divider(height: 22),
-                _copyRow('10-Digit SendMoni Account No', accNo),
+                _copyRow('10-Digit MerryPay Account No', accNo),
                 const SizedBox(height: 8),
-                _copyRow('SendMoni Tag / Handle', tag),
+                _copyRow('MerryPay Tag / Handle', tag),
                 const SizedBox(height: 8),
                 _copyRow('Global Wallet Routing Address', walletAddr),
               ],
@@ -663,7 +663,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: isDark ? Colors.white : PayNoraColors.brandPrimary)),
                 const SizedBox(height: 6),
                 const Text(
-                  'SendMoni is a financial technology platform. Payment acquiring, card processing, and bank settlements are provided by PCI-DSS Level 1 licensed payment processors Paystack and Flutterwave.',
+                  'MerryPay is a financial technology platform. Payment acquiring, card processing, and bank settlements are provided by PCI-DSS Level 1 licensed payment processors Paystack and Flutterwave.',
                   style: TextStyle(color: Colors.grey, fontSize: 12, height: 1.4),
                 ),
                 const SizedBox(height: 10),
@@ -674,11 +674,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: const Text('GDPR, NDPR & CCPA data protection standards', style: TextStyle(fontSize: 11)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _showComplianceDocumentSheet(
-                    'SendMoni Privacy Policy',
+                    'MerryPay Privacy Policy',
                     '1. DATA COLLECTION & PURPOSE\n'
-                    'SendMoni collects your legal name, email address, phone number, country of residence, and optional KYC identity document strictly to provision your Double-Currency Wallets (Local Currency + USD/GBP), comply with Anti-Money Laundering (AML) regulations, and process transfers.\n\n'
+                    'MerryPay collects your legal name, email address, phone number, country of residence, and optional KYC identity document strictly to provision your Double-Currency Wallets (Local Currency + USD/GBP), comply with Anti-Money Laundering (AML) regulations, and process transfers.\n\n'
                     '2. PAYMENT CARD & BANK SECURITY\n'
-                    'SendMoni never stores raw credit/debit card numbers or CVV codes. All card and bank deposits are processed directly by PCI-DSS Level 1 certified licensed processors Paystack and Flutterwave.\n\n'
+                    'MerryPay never stores raw credit/debit card numbers or CVV codes. All card and bank deposits are processed directly by PCI-DSS Level 1 certified licensed processors Paystack and Flutterwave.\n\n'
                     '3. DATA ENCRYPTION & RETENTION\n'
                     'All data in transit is encrypted via TLS 1.3 and credentials are stored inside your device hardware secure storage. You may permanently delete your account and personal data at any time from Settings -> Delete My Account & Data or online at https://rellamuda.github.io/paynora/delete-account/.\n\n'
                     '4. CONTACT & DATA PROTECTION OFFICER\n'
@@ -695,10 +695,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: () => _showComplianceDocumentSheet(
                     'Terms of Service & Fee Schedule',
                     '1. SERVICE OVERVIEW\n'
-                    'SendMoni provides cross-border peer-to-peer wallet transfers, local commercial bank transfers, currency exchange between your Local Currency Wallet and Foreign Currency Wallet (USD/GBP), and utility bill payments (Airtime, Mobile Data, Electricity).\n\n'
+                    'MerryPay provides cross-border peer-to-peer wallet transfers, local commercial bank transfers, currency exchange between your Local Currency Wallet and Foreign Currency Wallet (USD/GBP), and utility bill payments (Airtime, Mobile Data, Electricity).\n\n'
                     '2. TRANSPARENT FEE SCHEDULE\n'
-                    '• SendMoni-to-SendMoni (Same Currency): ₦0.00 (Free)\n'
-                    '• SendMoni-to-SendMoni (Cross-Currency FX): 0.5% spread\n'
+                    '• MerryPay-to-MerryPay (Same Currency): ₦0.00 (Free)\n'
+                    '• MerryPay-to-MerryPay (Cross-Currency FX): 0.5% spread\n'
                     '• Wallet Currency Conversion & Cross-Border FX: 1.0% spread\n'
                     '• Nigerian Bank Transfer (NIP): ₦25 (≤₦5,000) · ₦35 (₦5,001–₦50,000) · ₦65 (>₦50,000)\n'
                     '• Airtime & Mobile Data (Nigeria): ₦0.00 extra fee\n'
@@ -706,7 +706,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     '• NUBAN Bank Transfer Deposit: 1.5% (capped at ₦350) + ₦50 CBN EMTL on ≥₦10,000\n'
                     '• Card / Checkout Deposit: 1.6% local (+₦100 ≥₦2,500, capped) · 3.95% international FX cards\n\n'
                     '3. REGULATORY & GATEWAY DISCLOSURE\n'
-                    'SendMoni is a financial technology application, not a commercial bank. Regulated payment collection, settlement, and payout services are powered by licensed payment gateway partners Paystack and Flutterwave.',
+                    'MerryPay is a financial technology application, not a commercial bank. Regulated payment collection, settlement, and payout services are powered by licensed payment gateway partners Paystack and Flutterwave.',
                   ),
                 ),
                 const Divider(height: 1),
@@ -753,13 +753,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     elevation: 0,
                   ),
                   icon: const Icon(Icons.logout_rounded, size: 18),
-                  label: const Text('Log Out of SendMoni', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  label: const Text('Log Out of MerryPay', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                   onPressed: () async {
                     final confirm = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
                         title: const Text('Log Out'),
-                        content: const Text('Are you sure you want to log out of your SendMoni account?'),
+                        content: const Text('Are you sure you want to log out of your MerryPay account?'),
                         actions: [
                           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
                           ElevatedButton(
@@ -795,7 +795,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Permanently closes your SendMoni wallets and erases your personal data.',
+                  'Permanently closes your MerryPay wallets and erases your personal data.',
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.white70 : Colors.black54,
@@ -827,7 +827,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 24),
           const Center(
-            child: Text('SendMoni Mobile Core v1.2 • PCI-DSS Level 1 Partner Rails', style: TextStyle(color: Colors.grey, fontSize: 11)),
+            child: Text('MerryPay Mobile Core v1.2 • PCI-DSS Level 1 Partner Rails', style: TextStyle(color: Colors.grey, fontSize: 11)),
           ),
           const SizedBox(height: 20),
         ],

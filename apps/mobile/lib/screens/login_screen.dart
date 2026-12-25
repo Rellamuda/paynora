@@ -127,7 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       final didAuth = await _localAuth.authenticate(
-        localizedReason: 'Scan your fingerprint to sign in to SendMoni',
+        localizedReason: 'Scan your fingerprint to sign in to MerryPay',
         options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
       );
       if (!didAuth) return;
@@ -288,7 +288,7 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Welcome $fName $lName! Your official SendMoni identifiers are ready:'),
+                Text('Welcome $fName $lName! Your official MerryPay identifiers are ready:'),
                 const SizedBox(height: 14),
                 Container(
                   width: double.infinity,
@@ -337,12 +337,12 @@ class _LoginScreenState extends State<LoginScreen> {
                       if (vaAssigned) ...[
                         const SizedBox(height: 4),
                         const Text(
-                          'Transfer from OPay, GTBank, Access, Zenith, or Kuda — your SendMoni NGN wallet credits automatically!',
+                          'Transfer from OPay, GTBank, Access, Zenith, or Kuda — your MerryPay NGN wallet credits automatically!',
                           style: TextStyle(fontSize: 11, color: Colors.green, fontWeight: FontWeight.w600),
                         ),
                       ],
                       const SizedBox(height: 8),
-                      Text('SendMoni Tag / Code: $tag', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                      Text('MerryPay Tag / Code: $tag', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
                       const SizedBox(height: 6),
                       Text('Global Wallet Address: $addr', style: const TextStyle(fontSize: 12, color: Colors.grey)),
                       const SizedBox(height: 6),
@@ -479,7 +479,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   // Brand Title
                   Center(
                     child: Text(
-                      'SendMoni',
+                      'MerryPay',
                       style: TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w900,
@@ -933,11 +933,11 @@ class _LoginScreenState extends State<LoginScreen> {
           onPressed: _loading ? null : _handleSignUp,
           child: _loading
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : const Text('Create SendMoni Account →', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              : const Text('Create MerryPay Account →', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         ),
         const SizedBox(height: 12),
         const Text(
-          'By creating an account, you agree to SendMoni\'s Terms of Service & Privacy Policy. Payment processing & bank settlements are powered by PCI-DSS Level 1 licensed gateways Paystack and Flutterwave.',
+          'By creating an account, you agree to MerryPay\'s Terms of Service & Privacy Policy. Payment processing & bank settlements are powered by PCI-DSS Level 1 licensed gateways Paystack and Flutterwave.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 11, color: Colors.grey, height: 1.4),
         ),

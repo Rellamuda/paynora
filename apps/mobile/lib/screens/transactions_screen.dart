@@ -134,11 +134,11 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                             ['Account / Number', '${tx['recipient_account']}'],
                           ['Amount', amt],
                           ['Fee', '${tx['estimated_fee'] ?? '0.00'} ${tx['source_currency'] ?? 'NGN'}'],
-                          ['Clearing Rail', '${tx['rail'] ?? 'SendMoni Instant Rail'}'],
+                          ['Clearing Rail', '${tx['rail'] ?? 'MerryPay Instant Rail'}'],
                           ['Status', '$state'],
                         ];
                         ReceiptPdfService.shareReceiptPdf(
-                          title: 'SendMoni Transaction Receipt',
+                          title: 'MerryPay Transaction Receipt',
                           amountDisplay: amt,
                           statusLabel: '$state',
                           reference: ref,
@@ -169,11 +169,11 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                             ['Account / Number', '${tx['recipient_account']}'],
                           ['Amount', amt],
                           ['Fee', '${tx['estimated_fee'] ?? '0.00'} ${tx['source_currency'] ?? 'NGN'}'],
-                          ['Clearing Rail', '${tx['rail'] ?? 'SendMoni Instant Rail'}'],
+                          ['Clearing Rail', '${tx['rail'] ?? 'MerryPay Instant Rail'}'],
                           ['Status', '$state'],
                         ];
                         ReceiptPdfService.printReceiptPdf(
-                          title: 'SendMoni Transaction Receipt',
+                          title: 'MerryPay Transaction Receipt',
                           amountDisplay: amt,
                           statusLabel: '$state',
                           reference: ref,

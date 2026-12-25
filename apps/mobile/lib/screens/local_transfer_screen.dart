@@ -671,7 +671,7 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
                           ['Status', '${_success?['state'] ?? 'COMPLETED'}'],
                         ];
                         ReceiptPdfService.shareReceiptPdf(
-                          title: 'SendMoni Bank Transfer Receipt',
+                          title: 'MerryPay Bank Transfer Receipt',
                           amountDisplay: amt,
                           statusLabel: '${_success?['state'] ?? 'COMPLETED'}',
                           reference: ref,
@@ -698,7 +698,7 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
                           ['Status', '${_success?['state'] ?? 'COMPLETED'}'],
                         ];
                         ReceiptPdfService.printReceiptPdf(
-                          title: 'SendMoni Bank Transfer Receipt',
+                          title: 'MerryPay Bank Transfer Receipt',
                           amountDisplay: amt,
                           statusLabel: '${_success?['state'] ?? 'COMPLETED'}',
                           reference: ref,

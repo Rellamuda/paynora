@@ -41,7 +41,7 @@ class PayNoraColors {
   static const Color borderSubtle = lightBorder;
 }
 
-/// Global Theme State Notifier for SendMoni
+/// Global Theme State Notifier for MerryPay
 class ThemeNotifier extends ValueNotifier<ThemeMode> {
   ThemeNotifier._() : super(ThemeMode.dark);
   static final ThemeNotifier instance = ThemeNotifier._();

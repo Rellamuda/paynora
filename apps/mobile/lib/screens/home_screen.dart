@@ -173,11 +173,11 @@ class _HomeScreenState extends State<HomeScreen> {
                             ['Account / Number', '${tx['recipient_account']}'],
                           ['Amount', amt],
                           ['Fee', '${tx['estimated_fee'] ?? '0.00'} ${tx['source_currency'] ?? 'NGN'}'],
-                          ['Clearing Rail', '${tx['rail'] ?? 'SendMoni Instant Rail'}'],
+                          ['Clearing Rail', '${tx['rail'] ?? 'MerryPay Instant Rail'}'],
                           ['Status', '${tx['state'] ?? 'COMPLETED'}'],
                         ];
                         ReceiptPdfService.shareReceiptPdf(
-                          title: 'SendMoni Transaction Receipt',
+                          title: 'MerryPay Transaction Receipt',
                           amountDisplay: amt,
                           statusLabel: '${tx['state'] ?? 'COMPLETED'}',
                           reference: ref,
@@ -208,11 +208,11 @@ class _HomeScreenState extends State<HomeScreen> {
                             ['Account / Number', '${tx['recipient_account']}'],
                           ['Amount', amt],
                           ['Fee', '${tx['estimated_fee'] ?? '0.00'} ${tx['source_currency'] ?? 'NGN'}'],
-                          ['Clearing Rail', '${tx['rail'] ?? 'SendMoni Instant Rail'}'],
+                          ['Clearing Rail', '${tx['rail'] ?? 'MerryPay Instant Rail'}'],
                           ['Status', '${tx['state'] ?? 'COMPLETED'}'],
                         ];
                         ReceiptPdfService.printReceiptPdf(
-                          title: 'SendMoni Transaction Receipt',
+                          title: 'MerryPay Transaction Receipt',
                           amountDisplay: amt,
                           statusLabel: '${tx['state'] ?? 'COMPLETED'}',
                           reference: ref,
@@ -419,7 +419,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   final tag = '${_profile?['paynora_tag'] ?? '@paynora'}';
                                   Clipboard.setData(ClipboardData(text: tag));
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('SendMoni Tag copied: $tag')),
+                                    SnackBar(content: Text('MerryPay Tag copied: $tag')),
                                   );
                                 },
                                 child: Row(
