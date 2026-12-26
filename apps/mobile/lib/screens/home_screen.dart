@@ -414,13 +414,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 12),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           decoration: BoxDecoration(
                             color: Colors.white.withOpacity(0.08),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               GestureDetector(
                                 onTap: () {
@@ -431,14 +435,18 @@ class _HomeScreenState extends State<HomeScreen> {
                                   );
                                 },
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     const Icon(Icons.account_balance_wallet_outlined, color: Colors.white70, size: 14),
                                     const SizedBox(width: 5),
-                                    Text(
-                                      (_profile?['virtual_account_assigned'] == true && (_profile?['bank_name'] ?? '').toString().isNotEmpty)
-                                          ? '${_profile!['bank_name']}: ${_profile?['account_number']}'
-                                          : 'Acc No: ${_profile?['account_number'] ?? '9012345678'}',
-                                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                                    Flexible(
+                                      child: Text(
+                                        (_profile?['virtual_account_assigned'] == true && (_profile?['bank_name'] ?? '').toString().isNotEmpty)
+                                            ? '${_profile!['bank_name']}: ${_profile?['account_number']}'
+                                            : 'Acc No: ${_profile?['account_number'] ?? '9012345678'}',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                                      ),
                                     ),
                                     const SizedBox(width: 4),
                                     const Icon(Icons.copy, color: PayNoraColors.brandSecondary, size: 12),
@@ -454,6 +462,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   );
                                 },
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
                                       'Tag: ${_profile?['paynora_tag'] ?? '@customer'}',
