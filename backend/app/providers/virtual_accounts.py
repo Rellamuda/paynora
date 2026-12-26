@@ -152,8 +152,8 @@ async def _create_polaris_va(user: Dict[str, Any], bvn: Optional[str] = None) ->
 
 async def provision_virtual_account(
     user: Dict[str, Any],
-    preferred_provider: str = "POLARIS",
-    preferred_bank: str = "polaris-vulte",
+    preferred_provider: str = "PAYSTACK",
+    preferred_bank: str = "titan-paystack",
     bvn: Optional[str] = None,
 ) -> Dict[str, Any]:
     user_id = user["user_id"]

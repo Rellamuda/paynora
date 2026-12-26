@@ -607,7 +607,8 @@ class BankingEngine:
         ref = f"payout_{transfer_id}"
         curr = currency.upper()
 
-        is_live_polaris = PolarisVulteClient.is_live()
+        polaris_enabled = os.getenv("POLARIS_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+        is_live_polaris = polaris_enabled and PolarisVulteClient.is_live()
         is_live_paystack = bool(settings.PAYSTACK_SECRET_KEY and not settings.PAYSTACK_SECRET_KEY.startswith("sk_test_"))
         is_live_flw = bool(settings.FLW_SECRET_KEY and "TEST" not in settings.FLW_SECRET_KEY.upper())
 

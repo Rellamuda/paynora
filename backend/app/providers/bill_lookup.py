@@ -332,7 +332,8 @@ VTPASS_EDU_SERVICES: List[Dict[str, Any]] = [
 
 
 def vtpass_configured() -> bool:
-    return bool(settings.VTPASS_API_KEY and settings.VTPASS_SECRET_KEY)
+    # Route to Flutterwave Bills while VTpass is in sandbox/review; switch to VTpass once VTPASS_SANDBOX=false
+    return bool(settings.VTPASS_API_KEY and settings.VTPASS_SECRET_KEY and not settings.VTPASS_SANDBOX)
 
 
 def vtpass_base_url() -> str:
