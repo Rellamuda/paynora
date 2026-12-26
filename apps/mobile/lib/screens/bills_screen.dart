@@ -1928,7 +1928,60 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
     ]);
   }
 
+  Widget _comingSoonTab(bool isDark, IconData icon, String title, String subtitle) {
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const SizedBox(height: 24),
+        _card(isDark, [
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: PayNoraColors.brandSecondary.withOpacity(0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(icon, size: 36, color: PayNoraColors.brandSecondary),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text('COMING SOON', style: TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.6)),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    subtitle,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.grey, fontSize: 13, height: 1.4),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+
   Widget _tvTab(bool isDark) {
+    if (true) {
+      return _comingSoonTab(
+        isDark,
+        Icons.live_tv_rounded,
+        'Cable TV Subscriptions',
+        'DStv, GOtv, StarTimes, and Showmax payments are coming soon and will be enabled as soon as our provider review completes.',
+      );
+    }
     final currentProv = _tvProviders.firstWhere(
       (p) => '${p['id']}' == _tvServiceId,
       orElse: () => _tvProviders.first,
@@ -2058,6 +2111,14 @@ class _BillsScreenState extends State<BillsScreen> with SingleTickerProviderStat
   }
 
   Widget _educationTab(bool isDark) {
+    if (true) {
+      return _comingSoonTab(
+        isDark,
+        Icons.school_rounded,
+        'Education PIN Vending',
+        'WAEC and JAMB PIN purchases are coming soon and will be enabled as soon as our provider review completes.',
+      );
+    }
     final isJamb = _eduServiceId == 'jamb';
 
     return ListView(padding: const EdgeInsets.all(20), children: [

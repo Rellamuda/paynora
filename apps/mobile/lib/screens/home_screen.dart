@@ -836,7 +836,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: const Color(0xFF6366F1),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _pushAndRefresh(const BillsScreen(initialTab: 3));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Cable TV subscriptions are coming soon!')),
+                    );
                   },
                 ),
                 _actionButton(
@@ -845,7 +847,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: const Color(0xFF10B981),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _pushAndRefresh(const BillsScreen(initialTab: 4));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Education PINs (WAEC & JAMB) are coming soon!')),
+                    );
                   },
                 ),
                 _actionButton(

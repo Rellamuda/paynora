@@ -1018,6 +1018,9 @@ async def purchase_tv_subscription(payload: PurchaseTVSubscriptionRequest, curre
             raise HTTPException(status_code=404, detail=verified["message"])
         customer_name = verified.get("customer_name") or customer_name
 
+    if not vtpass_configured():
+        raise HTTPException(status_code=503, detail="Cable TV subscriptions are coming soon. You have not been charged.")
+
     fee = TV_CONVENIENCE_FEE_NGN
     total_debit = amount + fee
     local_wallet = _debit_local_wallet(user_id, total_debit)
@@ -1203,6 +1206,9 @@ async def purchase_education_pin(payload: PurchaseEducationPinRequest, current_u
             if verified["status"] != "VALID":
                 raise HTTPException(status_code=404, detail=verified["message"])
             candidate_name = verified.get("customer_name") or ""
+
+    if not vtpass_configured():
+        raise HTTPException(status_code=503, detail="Education PIN vending is coming soon. You have not been charged.")
 
     fee = EDUCATION_CONVENIENCE_FEE_NGN
     total_debit = amount + fee
