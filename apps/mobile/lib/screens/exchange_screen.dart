@@ -108,7 +108,7 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
           ],
         ),
         content: Text(
-          'Converted ${_amountController.text} $_sourceCurrency into ${_quote != null ? _quote!['destination_amount'] : ''} $_destCurrency at locked rate ${_quote != null ? _quote!['rate'] : ''}.',
+          'Converted ${_amountController.text} $_sourceCurrency into ${_quote != null ? _quote!['destination_amount'] : ''} $_destCurrency at locked rate ${_quote != null ? (_quote!['exchange_rate'] ?? _quote!['rate'] ?? '') : ''}.',
           style: const TextStyle(fontSize: 14),
         ),
         actions: [
@@ -244,7 +244,7 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
                   children: [
                     const Text('Guaranteed Mid-Market Rate:', style: TextStyle(color: Colors.grey, fontSize: 12)),
                     Text(
-                      '1 $_sourceCurrency = ${_quote != null ? _quote!['rate'] : '...'} $_destCurrency',
+                      '1 $_sourceCurrency = ${_quote != null ? (_quote!['exchange_rate'] ?? _quote!['rate'] ?? '...') : '...'} $_destCurrency',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                     ),
                   ],

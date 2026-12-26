@@ -724,8 +724,9 @@ class _WalletsScreenState extends State<WalletsScreen> {
                                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                   ),
-                                  onPressed: () {
-                                    Navigator.push(context, MaterialPageRoute(builder: (_) => const ExchangeScreen()));
+                                  onPressed: () async {
+                                    await Navigator.push(context, MaterialPageRoute(builder: (_) => const ExchangeScreen()));
+                                    _loadWallets();
                                   },
                                   child: const Text('Convert', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                 ),

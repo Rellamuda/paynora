@@ -486,7 +486,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.swap_horiz_rounded,
                         label: 'Convert',
                         color: PayNoraColors.accentPurple,
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExchangeScreen())),
+                        onTap: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => const ExchangeScreen()));
+                          _loadDashboard();
+                        },
                       ),
                       _actionButton(
                         icon: Icons.people_alt_outlined,
@@ -601,7 +604,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExchangeScreen())),
+                        onPressed: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => const ExchangeScreen()));
+                          _loadDashboard();
+                        },
                         child: const Text('Convert', style: TextStyle(color: PayNoraColors.brandSecondary, fontWeight: FontWeight.bold)),
                       ),
                     ],
