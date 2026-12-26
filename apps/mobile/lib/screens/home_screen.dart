@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
@@ -27,6 +28,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<dynamic> _transfers = [];
   bool _loading = true;
   bool _hideBalance = false;
+  Timer? _autoRefreshTimer;
 
   final List<Map<String, String>> _corridors = [
     {'pair': 'GBP / NGN', 'rate': '₦1,923.08', 'spread': '0.5%', 'flag': '🇬🇧 ➔ 🇳🇬'},
@@ -40,6 +42,35 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadDashboard();
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      _refreshSilently();
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshSilently() async {
+    if (!mounted || _loading) return;
+    try {
+      final wallets = await _api.getWallets();
+      final transfers = await _api.getTransfers().catchError((_) => <dynamic>[]);
+      if (!mounted) return;
+      setState(() {
+        if (wallets.isNotEmpty) {
+          _wallets = wallets.take(2).toList();
+        }
+        _transfers = transfers;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _pushAndRefresh(Widget screen) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    if (mounted) _loadDashboard();
   }
 
   Future<void> _loadDashboard({bool retriedAfterRefresh = false}) async {
@@ -450,25 +481,25 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.send_rounded,
                         label: 'Send Abroad',
                         color: PayNoraColors.brandSecondary,
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SendScreen())),
+                        onTap: () => _pushAndRefresh(const SendScreen()),
                       ),
                       _actionButton(
                         icon: Icons.account_balance_rounded,
                         label: 'To Bank',
                         color: const Color(0xFF0EA5E9),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LocalTransferScreen())),
+                        onTap: () => _pushAndRefresh(const LocalTransferScreen()),
                       ),
                       _actionButton(
                         icon: Icons.phone_in_talk_rounded,
                         label: 'Airtime',
                         color: const Color(0xFFEC4899),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 0))),
+                        onTap: () => _pushAndRefresh(const BillsScreen(initialTab: 0)),
                       ),
                       _actionButton(
                         icon: Icons.wifi_rounded,
                         label: 'Data',
                         color: const Color(0xFF14B8A6),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 1))),
+                        onTap: () => _pushAndRefresh(const BillsScreen(initialTab: 1)),
                       ),
                     ],
                   ),
@@ -480,7 +511,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.add_circle_outline,
                         label: 'Deposit',
                         color: isDark ? const Color(0xFF38BDF8) : PayNoraColors.brandPrimary,
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletsScreen())),
+                        onTap: () => _pushAndRefresh(const WalletsScreen()),
                       ),
                       _actionButton(
                         icon: Icons.swap_horiz_rounded,
@@ -495,7 +526,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.people_alt_outlined,
                         label: 'Recipients',
                         color: const Color(0xFFF59E0B),
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RecipientsScreen())),
+                        onTap: () => _pushAndRefresh(const RecipientsScreen()),
                       ),
                       _actionButton(
                         icon: Icons.grid_view_rounded,
@@ -521,7 +552,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletsScreen())),
+                        onPressed: () => _pushAndRefresh(const WalletsScreen()),
                         child: const Text('View All', style: TextStyle(color: PayNoraColors.brandSecondary, fontWeight: FontWeight.bold)),
                       ),
                     ],
@@ -661,7 +692,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TransactionsScreen())),
+                        onPressed: () => _pushAndRefresh(const TransactionsScreen()),
                         child: const Text('All Activity', style: TextStyle(color: PayNoraColors.brandSecondary, fontWeight: FontWeight.bold)),
                       ),
                     ],
@@ -799,7 +830,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: const Color(0xFFEAB308),
                   onTap: () {
                     Navigator.pop(ctx);
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 2)));
+                    _pushAndRefresh(const BillsScreen(initialTab: 2));
                   },
                 ),
                 _actionButton(
@@ -808,7 +839,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: const Color(0xFF6366F1),
                   onTap: () {
                     Navigator.pop(ctx);
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 3)));
+                    _pushAndRefresh(const BillsScreen(initialTab: 3));
                   },
                 ),
                 _actionButton(
@@ -817,7 +848,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: const Color(0xFF10B981),
                   onTap: () {
                     Navigator.pop(ctx);
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 4)));
+                    _pushAndRefresh(const BillsScreen(initialTab: 4));
                   },
                 ),
                 _actionButton(
@@ -826,7 +857,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: PayNoraColors.brandSecondary,
                   onTap: () {
                     Navigator.pop(ctx);
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BillsScreen(initialTab: 0)));
+                    _pushAndRefresh(const BillsScreen(initialTab: 0));
                   },
                 ),
               ],

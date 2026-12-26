@@ -303,6 +303,25 @@ async def create_transfer(
         persist_wallets_db()
     event_publisher.publish_event("TransferCreated", response_data)
 
+    # Auto-save recipient to Saved Recipients (Beneficiaries)
+    try:
+        from app.beneficiaries.store import BeneficiaryStore
+        rail_type = "MOMO" if (payload.payout_method or "").upper() in ("MOMO", "MOBILE_MONEY") else "BANK"
+        BeneficiaryStore.upsert_from_transfer(
+            user_id=user_id,
+            name=payload.recipient_name,
+            country_iso=payload.destination_country,
+            currency=payout_currency,
+            account_details={
+                "account_number": payload.account_number or "",
+                "bank_code": payload.bank_code or "",
+                "institution": payload.bank_name or payload.bank_code or "Bank",
+                "type": rail_type,
+            },
+        )
+    except Exception:
+        pass
+
     # Dispatch notification alert
     NotificationService.dispatch(
         user_id=user_id,

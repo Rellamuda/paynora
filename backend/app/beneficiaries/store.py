@@ -39,3 +39,23 @@ class BeneficiaryStore:
         beneficiaries.append(new_ben)
         persist_beneficiaries_db()
         return new_ben
+
+    @staticmethod
+    def upsert_from_transfer(
+        user_id: str,
+        name: str,
+        country_iso: str,
+        currency: str,
+        account_details: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Auto-save a transfer recipient if not already stored (deduped by account_number + institution/bank_code)."""
+        beneficiaries = BeneficiaryStore.get_user_beneficiaries(user_id)
+        acc = str(account_details.get("account_number") or "").strip()
+        inst = str(account_details.get("bank_code") or account_details.get("institution") or "").strip().lower()
+        for existing in beneficiaries:
+            ed = existing.get("account_details") or {}
+            e_acc = str(ed.get("account_number") or existing.get("account_number") or "").strip()
+            e_inst = str(ed.get("bank_code") or ed.get("institution") or existing.get("institution") or "").strip().lower()
+            if acc and e_acc == acc and (not inst or not e_inst or e_inst == inst):
+                return existing
+        return BeneficiaryStore.add_beneficiary(user_id, name, country_iso, currency, account_details)

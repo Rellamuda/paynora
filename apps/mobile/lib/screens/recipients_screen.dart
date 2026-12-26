@@ -78,12 +78,60 @@ class _RecipientsScreenState extends State<RecipientsScreen> {
   Future<void> _loadBeneficiaries() async {
     setState(() => _loading = true);
     try {
-      final res = await _api.getBeneficiaries();
+      final results = await Future.wait([
+        _api.getBeneficiaries().catchError((_) => <dynamic>[]),
+        _api.getTransfers().catchError((_) => <dynamic>[]),
+      ]);
+      final saved = List<dynamic>.from(results[0]);
+      final transfers = List<dynamic>.from(results[1]);
+
+      // Track existing recipients by normalized account_number + institution to avoid duplicates
+      final seen = <String>{};
+      for (final b in saved) {
+        final det = b['account_details'] is Map ? b['account_details'] as Map : const {};
+        final acc = '${b['account_number'] ?? det['account_number'] ?? ''}'.trim();
+        final inst = '${b['institution'] ?? det['institution'] ?? det['bank_code'] ?? ''}'.trim().toLowerCase();
+        if (acc.isNotEmpty) seen.add('$acc|$inst');
+      }
+
+      // Also include past transfer recipients from transaction history
+      for (final tx in transfers) {
+        final recipientName = '${tx['recipient_name'] ?? ''}'.trim();
+        if (recipientName.isEmpty) continue;
+        final category = '${tx['category'] ?? ''}'.toUpperCase();
+        if (category == 'DEPOSIT' || category == 'WALLET_DEPOSIT') continue;
+
+        final acc = '${tx['account_number'] ?? tx['recipient_account'] ?? tx['recipient_tag'] ?? tx['transfer_id'] ?? ''}'.trim();
+        final inst = '${tx['bank_name'] ?? tx['rail'] ?? (category == 'P2P' ? 'MerryPay P2P' : 'Bank Transfer')}'.trim();
+        final key = '$acc|${inst.toLowerCase()}';
+        if (acc.isNotEmpty && seen.contains(key)) continue;
+        if (acc.isNotEmpty) seen.add(key);
+
+        final method = '${tx['payout_method'] ?? ''}'.toUpperCase();
+        final type = (method == 'MOMO' || method == 'MOBILE_MONEY') ? 'MOMO' : 'BANK';
+        final country = '${tx['destination_country'] ?? tx['country_iso'] ?? 'NG'}'.toUpperCase();
+        final curr = '${tx['destination_currency'] ?? tx['source_currency'] ?? 'NGN'}'.toUpperCase();
+
+        saved.add({
+          'id': tx['transfer_id'] ?? 'tx_${saved.length}',
+          'name': recipientName,
+          'country_iso': country,
+          'currency': curr,
+          'type': type,
+          'institution': inst,
+          'account_number': acc,
+          'last_amount': tx['source_amount'] ?? tx['amount'],
+          'last_currency': tx['source_currency'] ?? curr,
+        });
+      }
+
+      if (!mounted) return;
       setState(() {
-        _beneficiaries = res;
+        _beneficiaries = saved;
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _beneficiaries = [];
         _loading = false;
@@ -238,8 +286,9 @@ class _RecipientsScreenState extends State<RecipientsScreen> {
     final isDark = ThemeNotifier.instance.isDarkMode;
 
     final filteredList = _beneficiaries.where((b) {
-      if (_filter == 'BANK') return b['type'] == 'BANK';
-      if (_filter == 'MOMO') return b['type'] == 'MOMO';
+      final t = '${b['type'] ?? (b['account_details']?['type'] ?? 'BANK')}'.toUpperCase();
+      if (_filter == 'BANK') return t == 'BANK';
+      if (_filter == 'MOMO') return t == 'MOMO';
       return true;
     }).toList();
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -19,6 +20,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
   List<dynamic> _wallets = [];
   Map<String, dynamic>? _virtualAccount;
   bool _loading = true;
+  Timer? _autoRefreshTimer;
 
   final List<Map<String, String>> _availableCurrencies = [
     {'curr': 'NGN', 'name': 'Nigerian Naira', 'flag': '🇳🇬'},
@@ -37,6 +39,28 @@ class _WalletsScreenState extends State<WalletsScreen> {
   void initState() {
     super.initState();
     _loadWallets();
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      _refreshWalletsSilently();
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshWalletsSilently() async {
+    if (!mounted || _loading) return;
+    try {
+      final res = await _api.getWallets();
+      if (!mounted) return;
+      if (res.isNotEmpty) {
+        setState(() {
+          _wallets = res.take(2).toList();
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadWallets() async {
