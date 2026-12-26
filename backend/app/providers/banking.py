@@ -18,8 +18,8 @@ FALLBACK_BANKS: Dict[str, List[Dict[str, Any]]] = {
         {"id": 9, "code": "082", "name": "Keystone Bank"},
         {"id": 10, "code": "50211", "name": "Kuda Bank"},
         {"id": 11, "code": "50515", "name": "Moniepoint MFB"},
-        {"id": 12, "code": "999991", "name": "OPay Digital Services"},
-        {"id": 13, "code": "999992", "name": "PalmPay"},
+        {"id": 12, "code": "999992", "name": "OPay Digital Services"},
+        {"id": 13, "code": "999991", "name": "PalmPay"},
         {"id": 14, "code": "076", "name": "Polaris Bank"},
         {"id": 15, "code": "101", "name": "Providus Bank"},
         {"id": 16, "code": "221", "name": "Stanbic IBTC Bank"},
@@ -306,6 +306,14 @@ CURRENCY_TO_COUNTRY: Dict[str, str] = {
 }
 
 
+PAYSTACK_TO_FLW_NG_BANK_CODE: Dict[str, str] = {
+    "999992": "100004",  # OPay
+    "999991": "100033",  # PalmPay
+    "50515": "090405",   # Moniepoint MFB
+    "50211": "090267",   # Kuda
+}
+
+
 class BankingEngine:
     FLUTTERWAVE_BASE_URL = "https://api.flutterwave.com/v3"
     PAYSTACK_BASE_URL = "https://api.paystack.co"
@@ -317,6 +325,19 @@ class BankingEngine:
         Never returns Nigerian banks when a non-Nigerian country is selected.
         """
         c = (country or "NG").upper()
+        # For NGN, prefer Paystack bank list first so bank codes match Paystack resolve & transfer APIs
+        if c == "NG" and settings.PAYSTACK_SECRET_KEY:
+            try:
+                headers = {"Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}"}
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.get(f"{cls.PAYSTACK_BASE_URL}/bank?country=nigeria", headers=headers)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if data.get("status") and data.get("data"):
+                            return sorted(data["data"], key=lambda b: str(b.get("name", "")).lower())
+            except Exception as e:
+                print(f"[BankingEngine] Failed to fetch live banks from Paystack for {c}: {e}")
+
         if settings.FLW_SECRET_KEY and c in FLW_SUPPORTED_BANK_COUNTRIES:
             try:
                 headers = {"Authorization": f"Bearer {settings.FLW_SECRET_KEY}"}
@@ -333,28 +354,7 @@ class BankingEngine:
 
     @classmethod
     async def _resolve_live_ngn(cls, acc_num: str, code: str) -> Optional[Dict[str, Any]]:
-        """Try live Flutterwave or Paystack account resolution for a specific NGN bank code."""
-        if settings.FLW_SECRET_KEY and len(acc_num) == 10 and code.isdigit():
-            try:
-                headers = {
-                    "Authorization": f"Bearer {settings.FLW_SECRET_KEY}",
-                    "Content-Type": "application/json"
-                }
-                payload = {"account_number": acc_num, "account_bank": code}
-                async with httpx.AsyncClient(timeout=8.0) as client:
-                    resp = await client.post(f"{cls.FLUTTERWAVE_BASE_URL}/accounts/resolve", json=payload, headers=headers)
-                    data = resp.json()
-                    if resp.status_code == 200 and data.get("status") == "success":
-                        account_name = data.get("data", {}).get("account_name", "")
-                        if account_name:
-                            return {
-                                "account_name": account_name.upper(),
-                                "bank_code": code,
-                                "provider": "FLUTTERWAVE",
-                            }
-            except Exception as e:
-                print(f"[BankingEngine] Live account resolution error: {e}")
-
+        """Try live Paystack (primary) or Flutterwave account resolution for a specific NGN bank code."""
         if settings.PAYSTACK_SECRET_KEY and len(acc_num) == 10 and code.isdigit():
             try:
                 headers = {"Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}"}
@@ -374,6 +374,28 @@ class BankingEngine:
                             }
             except Exception as e:
                 print(f"[BankingEngine] Paystack resolution error: {e}")
+
+        if settings.FLW_SECRET_KEY and len(acc_num) == 10 and code.isdigit():
+            try:
+                flw_code = PAYSTACK_TO_FLW_NG_BANK_CODE.get(code, code)
+                headers = {
+                    "Authorization": f"Bearer {settings.FLW_SECRET_KEY}",
+                    "Content-Type": "application/json"
+                }
+                payload = {"account_number": acc_num, "account_bank": flw_code}
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    resp = await client.post(f"{cls.FLUTTERWAVE_BASE_URL}/accounts/resolve", json=payload, headers=headers)
+                    data = resp.json()
+                    if resp.status_code == 200 and data.get("status") == "success":
+                        account_name = data.get("data", {}).get("account_name", "")
+                        if account_name:
+                            return {
+                                "account_name": account_name.upper(),
+                                "bank_code": code,
+                                "provider": "FLUTTERWAVE",
+                            }
+            except Exception as e:
+                print(f"[BankingEngine] Live account resolution error: {e}")
 
         return None
 
@@ -466,10 +488,29 @@ class BankingEngine:
 
         # 2. Auto-detect bank + account name from account_number alone
         if curr == "NGN" and len(acc_num) == 10 and acc_num.isdigit() and (settings.FLW_SECRET_KEY or settings.PAYSTACK_SECRET_KEY):
-            nuban_candidates = [b for b in banks if _is_valid_nuban(str(b.get("code", "")), acc_num)]
-            popular_fintech_codes = {"999991", "999992", "50211", "50515", "058", "044", "057", "033", "011"}
-            fintech_candidates = [b for b in banks if str(b.get("code", "")) in popular_fintech_codes and b not in nuban_candidates]
-            candidates = (nuban_candidates + fintech_candidates)[:12]
+            fintech_priority = ["999992", "999991", "50515", "50211"]
+            popular_bank_codes = ["058", "044", "057", "033", "011", "035", "214", "070", "232", "221"]
+            by_code = {str(b.get("code", "")).strip(): b for b in banks}
+
+            fintech_candidates = [by_code[c] for c in fintech_priority if c in by_code]
+            nuban_candidates = [
+                b for b in banks
+                if _is_valid_nuban(str(b.get("code", "")), acc_num)
+                and str(b.get("code", "")).strip() not in fintech_priority
+            ]
+            # Sort NUBAN candidates so major commercial banks are probed first
+            nuban_candidates.sort(
+                key=lambda b: (
+                    popular_bank_codes.index(str(b.get("code", "")).strip())
+                    if str(b.get("code", "")).strip() in popular_bank_codes
+                    else 999
+                )
+            )
+            # Phone-number-style 10-digit NGN accounts (70/80/81/90/91...) are almost always OPay/PalmPay/Moniepoint/Kuda
+            if acc_num.startswith(("70", "80", "81", "90", "91")):
+                candidates = (fintech_candidates + nuban_candidates)[:16]
+            else:
+                candidates = (nuban_candidates[:12] + fintech_candidates)[:16]
             if candidates:
                 sem = asyncio.Semaphore(6)
 
@@ -539,10 +580,10 @@ class BankingEngine:
                 "0123456789": "058",     # GTBank
                 "0690000031": "044",     # Access Bank
                 "1234567890": "057",     # Zenith Bank
-                "9012345678": "999991",  # OPay Digital Services
-                "9044009123": "999991",  # OPay Digital Services
-                "9023324123": "999992",  # PalmPay
-                "8031234567": "999991",  # OPay Digital Services
+                "9012345678": "999992",  # OPay Digital Services
+                "9044009123": "999992",  # OPay Digital Services
+                "9023324123": "999991",  # PalmPay
+                "8031234567": "999992",  # OPay Digital Services
             }
             if acc_num in known_banks:
                 target_code = known_banks[acc_num]
@@ -551,7 +592,7 @@ class BankingEngine:
                     return matched
             # Phone-number-style 10-digit NGN wallets (OPay / PalmPay / Moniepoint / Kuda)
             if acc_num.startswith(("70", "80", "81", "90", "91")):
-                wallet_codes = ["999991", "999992", "50515", "50211"]
+                wallet_codes = ["999992", "999991", "50515", "50211"]
                 wallet_banks = [b for b in banks if str(b.get("code")) in wallet_codes]
                 if wallet_banks:
                     return wallet_banks[_stable_index(acc_num, len(wallet_banks))]
@@ -686,8 +727,9 @@ class BankingEngine:
                     "Authorization": f"Bearer {settings.FLW_SECRET_KEY}",
                     "Content-Type": "application/json"
                 }
+                flw_bank = PAYSTACK_TO_FLW_NG_BANK_CODE.get(str(account_bank), str(account_bank)) if curr == "NGN" else account_bank
                 body = {
-                    "account_bank": account_bank,
+                    "account_bank": flw_bank,
                     "account_number": account_number,
                     "amount": float(amount),
                     "narration": narration or f"SendMoni Transfer {transfer_id}",
