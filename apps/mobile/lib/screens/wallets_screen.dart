@@ -173,57 +173,10 @@ class _WalletsScreenState extends State<WalletsScreen> {
     );
   }
 
-  Widget _gatewayTile({
-    required String gateway,
-    required GatewayRoute route,
-    required String selected,
-    required ValueChanged<String> onSelect,
-  }) {
-    final enabled = route.supports(gateway);
-    final isSelected = selected == gateway;
-    final isBest = route.recommended == gateway;
-    final color = gateway == GatewayRouting.paystack ? const Color(0xFF00C3F7) : const Color(0xFFFB9129);
-    final title = gateway == GatewayRouting.paystack ? '⚡ Paystack' : '🌍 Flutterwave';
-    final subtitle = !enabled
-        ? 'Not available for ${route.currency}'
-        : (gateway == GatewayRouting.paystack ? 'Cards, USSD, Bank' : 'Global, USD, MoMo');
-
-    return Expanded(
-      child: Opacity(
-        opacity: enabled ? 1 : 0.4,
-        child: GestureDetector(
-          onTap: enabled ? () => onSelect(gateway) : null,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-            decoration: BoxDecoration(
-              color: isSelected ? color.withOpacity(0.15) : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: isSelected ? color : Colors.grey.withOpacity(0.3), width: isSelected ? 2 : 1),
-            ),
-            child: Column(
-              children: [
-                if (isBest)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(color: PayNoraColors.brandSecondary, borderRadius: BorderRadius.circular(4)),
-                    child: Text('BEST FOR ${route.currency}', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
-                  ),
-                Text(title, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                const SizedBox(height: 2),
-                Text(subtitle, textAlign: TextAlign.center, style: TextStyle(fontSize: 10, color: Colors.grey.shade400)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   void _showDepositDialog(String currency) {
     final route = GatewayRouting.forCurrency(currency);
     final controller = TextEditingController(text: GatewayRouting.defaultAmount(currency));
-    String chosenGateway = route.recommended;
+    final String chosenGateway = route.recommended;
     String? amountError = route.validate(controller.text);
     final isDark = ThemeNotifier.instance.isDarkMode;
     bool isProcessing = false;
@@ -267,34 +220,14 @@ class _WalletsScreenState extends State<WalletsScreen> {
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
-              const SizedBox(height: 16),
-              const Text('Payment Gateway (Smart Routing)', style: TextStyle(color: Colors.grey, fontSize: 12, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               Row(
                 children: [
-                  _gatewayTile(
-                    gateway: GatewayRouting.paystack,
-                    route: route,
-                    selected: chosenGateway,
-                    onSelect: (g) => setModalState(() => chosenGateway = g),
-                  ),
-                  const SizedBox(width: 8),
-                  _gatewayTile(
-                    gateway: GatewayRouting.flutterwave,
-                    route: route,
-                    selected: chosenGateway,
-                    onSelect: (g) => setModalState(() => chosenGateway = g),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(Icons.auto_awesome, size: 14, color: PayNoraColors.brandSecondary),
+                  const Icon(Icons.lock_outline_rounded, size: 14, color: PayNoraColors.brandSecondary),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      '${GatewayRouting.label(route.recommended)} selected · Standard gateway fee added at checkout so your full $currency deposit credits.',
+                      'Instant secure checkout · Standard processing fee added at checkout so your full $currency deposit credits.',
                       style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
                     ),
                   ),
@@ -376,7 +309,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
                   },
                   child: isProcessing
                       ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                      : Text('Proceed with ${GatewayRouting.label(chosenGateway)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      : const Text('Proceed', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 ),
               ),
             ],
