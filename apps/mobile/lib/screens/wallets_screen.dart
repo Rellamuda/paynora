@@ -567,7 +567,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('RECEIVE FROM OPAY / ANY BANK', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: PayNoraColors.brandSecondary)),
+                                const Text('RECEIVE FROM ANY BANK', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: PayNoraColors.brandSecondary)),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(color: PayNoraColors.successBg, borderRadius: BorderRadius.circular(6)),
@@ -589,8 +589,6 @@ class _WalletsScreenState extends State<WalletsScreen> {
                                         '${_virtualAccount!['account_number']}',
                                         style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 22, letterSpacing: 1.2, color: PayNoraColors.brandSecondary),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text('${_virtualAccount!['account_name'] ?? ''}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                                     ],
                                   ),
                                 ),
@@ -607,7 +605,7 @@ class _WalletsScreenState extends State<WalletsScreen> {
                             ),
                             const SizedBox(height: 6),
                             const Text(
-                              'Transfer Naira from OPay or any Nigerian bank to this account number — your NGN wallet credits automatically.',
+                              'Transfer Naira from any Nigerian bank to this account number — your NGN wallet credits automatically.',
                               style: TextStyle(fontSize: 11, color: Colors.grey),
                             ),
                           ],
@@ -615,10 +613,10 @@ class _WalletsScreenState extends State<WalletsScreen> {
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('RECEIVE BANK TRANSFERS (OPAY / ALL BANKS)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: PayNoraColors.brandSecondary)),
+                            const Text('RECEIVE FROM ANY BANK', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: PayNoraColors.brandSecondary)),
                             const SizedBox(height: 6),
                             const Text(
-                              'Generate your own permanent 10-digit Nigerian bank account number (Paystack-Titan / Wema / Flutterwave) to fund your wallet straight from OPay.',
+                              'Generate your own permanent 10-digit Nigerian bank account number to fund your wallet from any Nigerian bank.',
                               style: TextStyle(fontSize: 12, color: Colors.grey),
                             ),
                             const SizedBox(height: 12),
