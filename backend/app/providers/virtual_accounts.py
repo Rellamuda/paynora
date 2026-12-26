@@ -1,5 +1,5 @@
 """
-Dedicated Virtual Account (NUBAN) Engine for SendMoni.
+Dedicated Virtual Account (NUBAN) Engine for MerryPay.
 Supports three NGN virtual account rails with automatic failover:
   1. Polaris Bank Open Banking (Vulte / SureGate `PolarisVirtual`) — primary for Nigeria (T+0 instant settlement)
   2. Paystack Dedicated Virtual Accounts (Paystack-Titan / Wema Bank) — automatic failover / secondary
@@ -44,7 +44,7 @@ async def _create_paystack_dva(user: Dict[str, Any], preferred_bank: str = "tita
         "Content-Type": "application/json",
     }
     email = user.get("email", "")
-    first_name = user.get("first_name", "SendMoni")
+    first_name = user.get("first_name", "MerryPay")
     last_name = user.get("last_name", "Customer")
     phone = user.get("phone", "+2348000000000")
 
@@ -88,7 +88,7 @@ async def _create_paystack_dva(user: Dict[str, Any], preferred_bank: str = "tita
             "bank_name": bank_obj.get("name") or ("Paystack-Titan" if "titan" in preferred_bank else "Wema Bank"),
             "bank_slug": bank_obj.get("slug") or preferred_bank,
             "account_number": d.get("account_number"),
-            "account_name": d.get("account_name") or f"SendMoni / {first_name} {last_name}",
+            "account_name": d.get("account_name") or f"MerryPay / {first_name} {last_name}",
             "currency": d.get("currency", "NGN"),
             "customer_code": customer_code,
             "assigned": True,
@@ -108,7 +108,7 @@ async def _create_flutterwave_va(user: Dict[str, Any], bvn: Optional[str] = None
         "Content-Type": "application/json",
     }
     user_id = user["user_id"]
-    first_name = user.get("first_name", "SendMoni")
+    first_name = user.get("first_name", "MerryPay")
     last_name = user.get("last_name", "Customer")
     payload = {
         "email": user.get("email", ""),
@@ -118,7 +118,7 @@ async def _create_flutterwave_va(user: Dict[str, Any], bvn: Optional[str] = None
         "phonenumber": user.get("phone", "+2348000000000"),
         "firstname": first_name,
         "lastname": last_name,
-        "narration": f"SendMoni {first_name} {last_name}",
+        "narration": f"MerryPay {first_name} {last_name}",
     }
     async with httpx.AsyncClient(timeout=25.0) as client:
         resp = await client.post(
@@ -139,7 +139,7 @@ async def _create_flutterwave_va(user: Dict[str, Any], bvn: Optional[str] = None
             "bank_name": d.get("bank_name") or "Wema Bank",
             "bank_slug": "flutterwave-va",
             "account_number": d.get("account_number"),
-            "account_name": f"SendMoni / {first_name} {last_name}",
+            "account_name": f"MerryPay / {first_name} {last_name}",
             "currency": "NGN",
             "order_ref": d.get("order_ref"),
             "assigned": True,

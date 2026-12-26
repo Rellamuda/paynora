@@ -1,5 +1,5 @@
 """
-SendMoni Bills & Utilities — NIGERIA ONLY.
+MerryPay Bills & Utilities — NIGERIA ONLY.
 
 Airtime, Mobile Data and Electricity are available only to Nigerian-resident accounts (NGN wallet)
 and only for Nigerian phone numbers and Nigerian electricity meters.
@@ -1512,7 +1512,7 @@ async def purchase_intl_airtime(payload: PurchaseIntlAirtimeRequest, current_use
             "operator_id": payload.operator_id,
             "country_code": payload.country_code.upper(),
             "product_type_id": payload.product_type_id,
-            "email": current_user.get("email") or "customer@sendmoni.com",
+            "email": current_user.get("email") or "customer@merrypay.com",
         }
         provider_res = await _call_vtpass_pay(vt_body)
         if provider_res and "_error" in provider_res:

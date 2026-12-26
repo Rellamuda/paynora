@@ -409,7 +409,7 @@ class BankingEngine:
     ) -> Dict[str, Any]:
         """
         Verify account number in real-time and resolve legal account holder name (and bank when bank_code is omitted).
-        1. Checks SendMoni/PayNora internal 10-digit account numbers first.
+        1. Checks MerryPay/PayNora internal 10-digit account numbers first.
         2. When bank_code is omitted, auto-detects the recipient bank and legal full name from account_number alone.
         3. Uses Flutterwave & Paystack live verification for Nigerian NUBAN accounts.
         4. Resolves international & sandbox accounts cleanly so recipient bank & legal full name auto-populate.
@@ -430,7 +430,7 @@ class BankingEngine:
         banks = await cls.get_banks(country_iso)
         bank_name_by_code = {str(b.get("code", "")).strip(): str(b.get("name", "")) for b in banks}
 
-        # 0. Check if account number matches an internal PayNora/SendMoni 10-digit account number
+        # 0. Check if account number matches an internal PayNora/MerryPay 10-digit account number
         try:
             from app.auth.store import USERS_DB
             for u in USERS_DB.values():
@@ -438,7 +438,7 @@ class BankingEngine:
                     full_name = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip().upper()
                     if full_name:
                         resolved_code = code or "076"
-                        resolved_bank = bank_name_by_code.get(resolved_code) or "PayNora (Polaris Bank)"
+                        resolved_bank = bank_name_by_code.get(resolved_code) or "MerryPay (Polaris Bank)"
                         return {
                             "status": "SUCCESS",
                             "account_number": acc_num,
@@ -607,7 +607,7 @@ class BankingEngine:
     def _resolve_deterministic_name(cls, acc_num: str, code: str) -> str:
         mock_names = {
             "0123456789": "OKEY JOY CHIDIMMA",
-            "0690000031": "PAYNORA CORPORATE SETTLEMENT",
+            "0690000031": "MERRYPAY CORPORATE SETTLEMENT",
             "1234567890": "FATIMA ABUBAKAR",
             "9012345678": "CHIDI AMADI",
             "9044009123": "SARAH THOMPSON",
@@ -698,7 +698,7 @@ class BankingEngine:
                             "source": "balance",
                             "amount": int(float(amount) * 100),
                             "recipient": recipient_code,
-                            "reason": narration or f"SendMoni Transfer {transfer_id}",
+                            "reason": narration or f"MerryPay Transfer {transfer_id}",
                             "reference": ref,
                         }
                         tx_resp = await client.post(f"{cls.PAYSTACK_BASE_URL}/transfer", json=tx_body, headers=headers)
@@ -732,7 +732,7 @@ class BankingEngine:
                     "account_bank": flw_bank,
                     "account_number": account_number,
                     "amount": float(amount),
-                    "narration": narration or f"SendMoni Transfer {transfer_id}",
+                    "narration": narration or f"MerryPay Transfer {transfer_id}",
                     "currency": curr,
                     "reference": ref,
                     "callback_url": "https://sendmoni.aventiqtech.online/api/v1/webhooks/flutterwave",

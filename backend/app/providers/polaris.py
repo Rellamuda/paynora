@@ -83,7 +83,7 @@ class PolarisVulteClient:
             return {"status": "ERROR", "message": "Polaris Bank (Vulte) API credentials are not configured."}
 
         user_id = str(user.get("user_id") or uuid.uuid4().hex[:12])
-        first_name = (user.get("first_name") or "SendMoni").strip()
+        first_name = (user.get("first_name") or "MerryPay").strip()
         last_name = (user.get("last_name") or "Customer").strip()
         email = (user.get("email") or f"{user_id}@sendmoni.aventiqtech.online").strip()
         mobile_no = _normalize_ng_phone(user.get("phone"))
@@ -91,7 +91,7 @@ class PolarisVulteClient:
         tx_ref = f"sm_polaris_va_{user_id}_{uuid.uuid4().hex[:6]}"
 
         details: Dict[str, Any] = {
-            "name_on_account": f"SendMoni / {first_name} {last_name}".strip(),
+            "name_on_account": f"MerryPay / {first_name} {last_name}".strip(),
         }
         if bvn and bvn.strip():
             details["bvn"] = bvn.strip()
@@ -108,7 +108,7 @@ class PolarisVulteClient:
             "transaction": {
                 "mock_mode": settings.POLARIS_MOCK_MODE or "Live",
                 "transaction_ref": tx_ref,
-                "transaction_desc": f"SendMoni Polaris Virtual Account for {first_name} {last_name}",
+                "transaction_desc": f"MerryPay Polaris Virtual Account for {first_name} {last_name}",
                 "transaction_ref_parent": None,
                 "amount": 0,
                 "customer": {
@@ -121,7 +121,7 @@ class PolarisVulteClient:
                 "meta": {
                     "user_id": user_id,
                     "app_id": settings.POLARIS_APP_ID,
-                    "platform": "SendMoni",
+                    "platform": "MerryPay",
                 },
                 "details": details,
             },
@@ -153,7 +153,7 @@ class PolarisVulteClient:
             account_name = (
                 prov_resp.get("account_name")
                 or body_data.get("account_name")
-                or f"SendMoni / {first_name} {last_name}"
+                or f"MerryPay / {first_name} {last_name}"
             )
             return {
                 "status": "SUCCESS",
@@ -200,8 +200,8 @@ class PolarisVulteClient:
         tx_ref = f"payout_{transfer_id}"
         amount_kobo = int((Decimal(str(amount)) * Decimal("100")).quantize(Decimal("1")))
 
-        name_parts = (recipient_name or "SendMoni Recipient").strip().split()
-        first_name = (customer or {}).get("first_name") or (name_parts[0] if name_parts else "SendMoni")
+        name_parts = (recipient_name or "MerryPay Recipient").strip().split()
+        first_name = (customer or {}).get("first_name") or (name_parts[0] if name_parts else "MerryPay")
         last_name = (customer or {}).get("last_name") or (" ".join(name_parts[1:]) if len(name_parts) > 1 else "Recipient")
         cust_ref = str((customer or {}).get("user_id") or transfer_id)
         email = (customer or {}).get("email") or "payouts@sendmoni.aventiqtech.online"
@@ -219,7 +219,7 @@ class PolarisVulteClient:
             "transaction": {
                 "mock_mode": settings.POLARIS_MOCK_MODE or "Live",
                 "transaction_ref": tx_ref,
-                "transaction_desc": narration or f"SendMoni Transfer {transfer_id}",
+                "transaction_desc": narration or f"MerryPay Transfer {transfer_id}",
                 "transaction_ref_parent": None,
                 "amount": amount_kobo,
                 "customer": {
@@ -232,7 +232,7 @@ class PolarisVulteClient:
                 "meta": {
                     "transfer_id": transfer_id,
                     "app_id": settings.POLARIS_APP_ID,
-                    "platform": "SendMoni",
+                    "platform": "MerryPay",
                 },
                 "details": {
                     "destination_account": account_number.strip(),

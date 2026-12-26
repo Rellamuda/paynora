@@ -126,7 +126,7 @@ def list_transfers(current_user: dict = Depends(get_current_user)):
                     "units": b.get("units"),
                     "state": "COMPLETED" if str(b.get("status", "")).upper() in ("SUCCESSFUL", "COMPLETED") else str(b.get("status", "COMPLETED")),
                     "estimated_fee": str(b.get("fee", "0.00")),
-                    "rail": f"SendMoni Bills · {op_name}",
+                    "rail": f"MerryPay Bills · {op_name}",
                     "created_at": b.get("created_at") or "",
                 })
     except Exception:
@@ -147,10 +147,10 @@ def list_transfers(current_user: dict = Depends(get_current_user)):
                     "source_amount": str(p.get("destination_amount") if is_credit else p.get("source_amount", "0.00")),
                     "destination_currency": p.get("destination_currency", "NGN"),
                     "destination_amount": str(p.get("destination_amount", "0.00")),
-                    "recipient_name": p.get("sender_name", "SendMoni User") if is_credit else p.get("recipient_name", "SendMoni User"),
+                    "recipient_name": p.get("sender_name", "MerryPay User") if is_credit else p.get("recipient_name", "MerryPay User"),
                     "state": p.get("state", "COMPLETED"),
                     "estimated_fee": str(p.get("fee", "0.00")),
-                    "rail": "SendMoni Instant P2P",
+                    "rail": "MerryPay Instant P2P",
                     "note": p.get("note"),
                     "created_at": p.get("created_at") or "",
                 })

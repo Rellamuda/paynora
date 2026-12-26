@@ -35,7 +35,7 @@ def _sync_virtual_account_to_user(user: dict) -> dict:
 def _ensure_user_identifiers(user: dict) -> dict:
     if not user.get("account_number") or not user.get("paynora_tag") or not user.get("wallet_address"):
         ids = generate_account_identifiers(
-            user.get("email", "customer@paynora.com"),
+            user.get("email", "customer@merrypay.com"),
             user.get("first_name", "user"),
             user.get("country_iso", "NG"),
         )
@@ -69,8 +69,8 @@ def get_current_user(authorization: Optional[str] = Header(None)) -> dict:
     sub = payload.get("sub")
     user = UserStore.get_by_id(sub)
     if not user:
-        email = payload.get("email", "customer@paynora.com") if payload else "customer@paynora.com"
-        first_name = payload.get("first_name", "SendMoni") if payload else "SendMoni"
+        email = payload.get("email", "customer@merrypay.com") if payload else "customer@merrypay.com"
+        first_name = payload.get("first_name", "MerryPay") if payload else "MerryPay"
         last_name = payload.get("last_name", "Customer") if payload else "Customer"
         country_iso = (payload.get("country_iso", "NG") if payload else "NG").upper()
         user = _ensure_user_identifiers({
@@ -206,5 +206,5 @@ def delete_my_account(current_user: dict = Depends(get_current_user)):
     return {
         "status": "DELETED",
         "user_id": user_id,
-        "message": "Your SendMoni account, wallets, and personal data have been permanently deleted."
+        "message": "Your MerryPay account, wallets, and personal data have been permanently deleted."
     }

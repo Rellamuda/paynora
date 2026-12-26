@@ -111,7 +111,7 @@ async def create_my_virtual_account(
 
 @router.get("/fee-schedule")
 def get_fee_schedule():
-    """Return SendMoni's transparent zero-loss Nigerian & cross-border fee schedule."""
+    """Return MerryPay's transparent zero-loss Nigerian & cross-border fee schedule."""
     from app.fees import public_fee_schedule
     return public_fee_schedule()
 
@@ -136,7 +136,7 @@ async def initialize_deposit(
     Initiates payment session through Smart Dual Gateway Engine (Paystack / Flutterwave).
     """
     from app.providers.payment import PaymentGatewayRouter
-    email = current_user.get("email", "customer@paynora.com")
+    email = current_user.get("email", "customer@merrypay.com")
     user_id = current_user["user_id"]
     
     result = await PaymentGatewayRouter.initialize_deposit(

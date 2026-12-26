@@ -1,7 +1,7 @@
 """
-SendMoni App-to-App (P2P) Transfers.
+MerryPay App-to-App (P2P) Transfers.
 
-Moves money between two SendMoni wallets entirely on the internal ledger:
+Moves money between two MerryPay wallets entirely on the internal ledger:
 no bank, no payout gateway, settles instantly.
 
 Flow:
@@ -129,7 +129,7 @@ def _find_user(query: str) -> Optional[Dict[str, Any]]:
 def _mask_name(user: Dict[str, Any]) -> str:
     first = (user.get("first_name") or "").strip()
     last = (user.get("last_name") or "").strip()
-    return f"{first} {last}".strip().upper() or "PAYNORA USER"
+    return f"{first} {last}".strip().upper() or "MERRYPAY USER"
 
 
 def _rate(src: str, dst: str) -> Decimal:
@@ -191,7 +191,7 @@ class P2PTransferRequest(BaseModel):
 # ---------------------------------------------------------------------------
 @router.get("/lookup")
 def lookup_recipient(q: str = Query(..., min_length=3), current_user: dict = Depends(get_current_user)):
-    """Find a SendMoni user by phone number, email, or @tag."""
+    """Find a MerryPay user by phone number, email, or @tag."""
     user = _find_user(q)
     if not user:
         return {"found": False, "query": q}
@@ -236,7 +236,7 @@ def p2p_transfer(
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
     current_user: dict = Depends(get_current_user),
 ):
-    """Instant wallet-to-wallet transfer between two SendMoni users."""
+    """Instant wallet-to-wallet transfer between two MerryPay users."""
     cache_key = f"{current_user['user_id']}:{idempotency_key}"
     if cache_key in P2P_IDEMPOTENCY:
         return P2P_IDEMPOTENCY[cache_key]
@@ -299,7 +299,7 @@ def p2p_transfer(
         NotificationService.dispatch(
             user_id=recipient["user_id"],
             title="Money Received",
-            message=f"You received {dst} {receive_amount} on SendMoni.",
+            message=f"You received {dst} {receive_amount} on MerryPay.",
             notification_type="CREDIT_ALERT",
             data={"transfer_id": record["transfer_id"]},
         )

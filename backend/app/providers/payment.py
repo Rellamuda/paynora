@@ -186,7 +186,7 @@ class PaymentGatewayRouter:
                     "user_id": user_id,
                     "desired_credit": amount,
                     "deposit_fee": fee_str,
-                    "platform": "SendMoni Smart Rails"
+                    "platform": "MerryPay Smart Rails"
                 }
             }
             try:
@@ -235,14 +235,14 @@ class PaymentGatewayRouter:
                     "name": email.split("@")[0]
                 },
                 "customizations": {
-                    "title": "SendMoni Wallet Deposit",
+                    "title": "MerryPay Wallet Deposit",
                     "description": f"Funding {currency.upper()} Wallet Balance"
                 },
                 "meta": {
                     "user_id": user_id,
                     "desired_credit": amount,
                     "deposit_fee": fee_str,
-                    "service": "SendMoni Global Engine"
+                    "service": "MerryPay Global Engine"
                 }
             }
             try:

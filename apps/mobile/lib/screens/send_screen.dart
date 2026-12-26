@@ -1254,7 +1254,7 @@ class _SendScreenState extends State<SendScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('PAYNORA RECIPIENT (APP-TO-APP)',
+          const Text('MERRYPAY RECIPIENT (APP-TO-APP)',
               style: TextStyle(color: Colors.grey, fontSize: 11, fontWeight: FontWeight.bold)),
           const SizedBox(height: 10),
           TextField(

@@ -442,7 +442,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final lastName = (_profile?['last_name'] ?? 'Customer').toString();
     final fullName = '$firstName $lastName'.trim();
     final initials = '${firstName.isNotEmpty ? firstName[0] : 'P'}${lastName.isNotEmpty ? lastName[0] : 'C'}'.toUpperCase();
-    final email = (_profile?['email'] ?? 'customer@paynora.com').toString();
+    final email = (_profile?['email'] ?? 'customer@merrypay.com').toString();
     final country = (_profile?['country_iso'] ?? 'NG').toString();
     final accNo = (_profile?['account_number'] ?? '9012345678').toString();
     final tag = (_profile?['paynora_tag'] ?? '@customer').toString();
@@ -682,7 +682,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     '3. DATA ENCRYPTION & RETENTION\n'
                     'All data in transit is encrypted via TLS 1.3 and credentials are stored inside your device hardware secure storage. You may permanently delete your account and personal data at any time from Settings -> Delete My Account & Data or online at https://rellamuda.github.io/paynora/delete-account/.\n\n'
                     '4. CONTACT & DATA PROTECTION OFFICER\n'
-                    'Email: support@paynora.com',
+                    'Email: support@merrypay.com',
                   ),
                 ),
                 const Divider(height: 1),
@@ -714,12 +714,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.support_agent_rounded, color: PayNoraColors.brandSecondary),
                   title: const Text('Customer Support & Dispute Resolution', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                  subtitle: const Text('support@paynora.com · 24/7 Compliance Desk', style: TextStyle(fontSize: 11)),
+                  subtitle: const Text('support@merrypay.com · 24/7 Compliance Desk', style: TextStyle(fontSize: 11)),
                   trailing: const Icon(Icons.copy, size: 16),
                   onTap: () {
-                    Clipboard.setData(const ClipboardData(text: 'support@paynora.com'));
+                    Clipboard.setData(const ClipboardData(text: 'support@merrypay.com'));
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Support email copied: support@paynora.com')),
+                      const SnackBar(content: Text('Support email copied: support@merrypay.com')),
                     );
                   },
                 ),

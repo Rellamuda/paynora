@@ -5,7 +5,7 @@ from app.events.kafka import event_publisher
 
 class NotificationService:
     """
-    Centralized SendMoni notification engine.
+    Centralized MerryPay notification engine.
     Handles push alerts, transaction receipts, in-app notifications, and event publishing.
     """
     _notifications: List[Dict[str, Any]] = [

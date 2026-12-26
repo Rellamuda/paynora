@@ -33,7 +33,7 @@ def _parse_forward_urls(raw: str) -> List[str]:
 
 
 def _resolve_user_id_for_paystack(data: Dict[str, Any]) -> Optional[str]:
-    # 1. Match Dedicated Virtual Account (NUBAN) inbound transfer owned by SendMoni
+    # 1. Match Dedicated Virtual Account (NUBAN) inbound transfer owned by MerryPay
     auth = data.get("authorization") or {}
     nuban = auth.get("receiver_bank_account_number")
     if nuban:
@@ -42,7 +42,7 @@ def _resolve_user_id_for_paystack(data: Dict[str, Any]) -> Optional[str]:
         if uid:
             return uid
 
-    # 2. Match explicit SendMoni checkout metadata (never blindly match by email across sibling apps)
+    # 2. Match explicit MerryPay checkout metadata (never blindly match by email across sibling apps)
     meta = data.get("metadata") or {}
     if isinstance(meta, dict) and str(meta.get("user_id", "")).startswith("usr_"):
         return str(meta["user_id"])
@@ -51,12 +51,12 @@ def _resolve_user_id_for_paystack(data: Dict[str, Any]) -> Optional[str]:
 
 
 def _resolve_user_id_for_flutterwave(data: Dict[str, Any]) -> Optional[str]:
-    # 1. Match SendMoni permanent Virtual Account transfers (tx_ref = sm_va_<user_id>)
+    # 1. Match MerryPay permanent Virtual Account transfers (tx_ref = sm_va_<user_id>)
     tx_ref = str(data.get("tx_ref") or "")
     if tx_ref.startswith("sm_va_"):
         return tx_ref[len("sm_va_"):]
 
-    # 2. Match explicit SendMoni checkout metadata (never blindly match by email across sibling apps)
+    # 2. Match explicit MerryPay checkout metadata (never blindly match by email across sibling apps)
     meta = data.get("meta") or {}
     if isinstance(meta, dict) and str(meta.get("user_id", "")).startswith("usr_"):
         if tx_ref.startswith(("FLW-", "pn_", "sm_")):
@@ -71,7 +71,7 @@ def _resolve_user_id_for_polaris(payload: Dict[str, Any]) -> Optional[str]:
     tx = payload.get("transaction") if isinstance(payload.get("transaction"), dict) else {}
     tx_details = tx.get("details") if isinstance(tx.get("details"), dict) else {}
 
-    # 1. Match Dedicated Virtual Account (Polaris NUBAN) owned by SendMoni
+    # 1. Match Dedicated Virtual Account (Polaris NUBAN) owned by MerryPay
     for candidate in (
         details.get("account_number"),
         details.get("cr_account"),
@@ -86,7 +86,7 @@ def _resolve_user_id_for_polaris(payload: Dict[str, Any]) -> Optional[str]:
             if uid:
                 return uid
 
-    # 2. Match explicit SendMoni customer_ref / meta.user_id
+    # 2. Match explicit MerryPay customer_ref / meta.user_id
     for container in (details, data, tx, details.get("meta") or {}, data.get("meta") or {}, tx.get("meta") or {}, payload):
         if isinstance(container, dict):
             for key in ("user_id", "customer_ref"):
@@ -107,7 +107,7 @@ async def handle_provider_webhook(
 ):
     """
     Idempotent, signed provider webhook ingress + Multi-App Webhook Forwarder.
-    - Credits SendMoni wallets automatically on card deposits AND Dedicated Virtual Account (NUBAN) transfers.
+    - Credits MerryPay wallets automatically on card deposits AND Dedicated Virtual Account (NUBAN) transfers.
     - Preserves & forwards the exact raw payload + signature headers to sibling apps (Knot, JobHub, Properties & Autos).
     """
     from app.config import settings
@@ -195,7 +195,7 @@ async def handle_provider_webhook(
             "message": "Duplicate webhook received and safely acknowledged without double processing.",
         }
 
-    # 4. Process SendMoni Wallet Crediting (Checkout + Dedicated Virtual Account NUBAN — Zero-Loss Net Credit)
+    # 4. Process MerryPay Wallet Crediting (Checkout + Dedicated Virtual Account NUBAN — Zero-Loss Net Credit)
     credited_user_id = None
     if provider_name == "flutterwave":
         event = payload.get("event")
