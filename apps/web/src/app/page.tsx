@@ -26,8 +26,8 @@ const GLOBAL_CAPABILITIES = [
   },
   {
     icon: '📱',
-    title: 'Bills, Reversal & To-Cash',
-    desc: 'Instant Nigerian Airtime, Data, and Electricity token vending with 1-tap 100% bill reversal and 90% Bill-to-Cash conversion.'
+    title: 'Airtime, Data & Utility Bills',
+    desc: 'Instant Nigerian Airtime, Mobile Data, and Electricity token vending directly from your NGN wallet.'
   },
   {
     icon: '🏦',
@@ -54,7 +54,7 @@ const SECURITY_PILLARS = [
   },
   {
     icon: '🤖',
-    title: 'Nora AI Intelligence',
+    title: 'Merry Intelligence',
     desc: 'Powered by Google Gemini to analyze FX volatility, recommend optimal sending windows, and prevent duplicate transfers before you tap dispatch.'
   }
 ];
@@ -65,7 +65,8 @@ export default function LandingPage() {
   const [freezeSuccess, setFreezeSuccess] = useState(false);
   const [showFreezeModal, setShowFreezeModal] = useState(false);
 
-  const apkDownloadUrl = 'http://13.48.25.254/SendMoni.apk';
+  const googlePlayUrl = 'https://play.google.com/store/apps';
+  const appStoreUrl = 'https://www.apple.com/app-store/';
 
   const handleFreeze = (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,7 +161,7 @@ export default function LandingPage() {
 
           {/* Download App CTA */}
           <a
-            href={apkDownloadUrl}
+            href="#mobile-stores"
             style={{
               padding: '9px 18px',
               background: '#00C853',
@@ -246,15 +247,17 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* Direct Download Action Row */}
-            <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+            {/* Store Download Action Row */}
+            <div id="mobile-stores" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
               <a
-                href={apkDownloadUrl}
+                href={googlePlayUrl}
+                target="_blank"
+                rel="noopener noreferrer"
                 style={{
-                  padding: '16px 32px',
+                  padding: '14px 26px',
                   background: '#00C853',
                   color: '#FFF',
-                  fontSize: '16px',
+                  fontSize: '15px',
                   fontWeight: 800,
                   borderRadius: '14px',
                   textDecoration: 'none',
@@ -264,8 +267,29 @@ export default function LandingPage() {
                   gap: '10px'
                 }}
               >
-                <span>📲</span>
-                <span>Download MerryPay App (Android APK)</span>
+                <span>▶️</span>
+                <span>Get it on Google Play</span>
+              </a>
+              <a
+                href={appStoreUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  padding: '14px 26px',
+                  background: isDark ? '#131E3A' : '#0D253F',
+                  color: '#FFF',
+                  fontSize: '15px',
+                  fontWeight: 800,
+                  borderRadius: '14px',
+                  textDecoration: 'none',
+                  border: `1px solid ${isDark ? '#223456' : '#0D253F'}`,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '10px'
+                }}
+              >
+                <span>🍎</span>
+                <span>Download on the App Store</span>
               </a>
             </div>
           </div>
@@ -285,7 +309,7 @@ export default function LandingPage() {
               MerryPay Mobile Vault
             </div>
             <p style={{ fontSize: '13px', color: isDark ? '#94A3B8' : '#64748B', margin: '0 0 18px', lineHeight: 1.5 }}>
-              Available directly for Android while Google Play & Apple App Store listings are in review.
+              Available for Android on Google Play and iOS on the Apple App Store.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px', fontWeight: 600 }}>
               <div>✅ Local Currency + USD / GBP Wallets</div>
@@ -300,7 +324,7 @@ export default function LandingPage() {
         <section style={{ margin: '90px 0 60px' }}>
           <div style={{ textAlign: 'center', maxWidth: '720px', margin: '0 auto 50px' }}>
             <span style={{ fontSize: '12px', fontWeight: 800, color: '#00C853', letterSpacing: '1px', textTransform: 'uppercase' }}>
-              Bank-Grade Security Architecture
+              Hardware-Secured Protection Architecture
             </span>
             <h2 style={{ fontSize: '36px', fontWeight: 900, margin: '10px 0 16px', letterSpacing: '-0.5px' }}>
               Why MerryPay Operates on Mobile Only
@@ -360,7 +384,7 @@ export default function LandingPage() {
               Operational Globally — Built for Every Region
             </h2>
             <p style={{ fontSize: '16px', color: isDark ? '#94A3B8' : '#64748B', lineHeight: 1.6 }}>
-              MerryPay is operational worldwide, empowering individuals and businesses across every continent to hold double-currency wallets, move money across borders in seconds, and verify identities with bank-grade biometrics.
+              MerryPay is operational worldwide, empowering individuals and businesses across every continent to hold double-currency wallets, move money across borders in seconds, and verify identities with hardware-secured biometrics.
             </p>
           </div>
 
@@ -438,10 +462,10 @@ export default function LandingPage() {
             Emergency Account Freeze
           </button>
           <a
-            href={apkDownloadUrl}
+            href="#mobile-stores"
             style={{ color: '#00C853', fontSize: '13px', fontWeight: 700, textDecoration: 'none' }}
           >
-            Download App APK
+            Google Play & App Store
           </a>
         </div>
       </footer>
