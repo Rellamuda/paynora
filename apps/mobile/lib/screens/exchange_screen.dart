@@ -11,7 +11,7 @@ class ExchangeScreen extends StatefulWidget {
 
 class _ExchangeScreenState extends State<ExchangeScreen> {
   final ApiService _api = ApiService();
-  final TextEditingController _amountController = TextEditingController(text: '500000');
+  final TextEditingController _amountController = TextEditingController();
 
   String _sourceCurrency = 'NGN';
   String _destCurrency = 'GBP';
@@ -38,16 +38,20 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
   }
 
   Future<void> _fetchQuote() async {
-    if (_amountController.text.isEmpty) return;
+    final raw = _amountController.text.trim();
+    final queryAmt = raw.isEmpty ? '1' : raw;
     setState(() => _loading = true);
     try {
-      final res = await _api.getFXQuote(_sourceCurrency, _destCurrency, _amountController.text);
+      final res = await _api.getFXQuote(_sourceCurrency, _destCurrency, queryAmt);
+      if (raw.isEmpty) {
+        res['destination_amount'] = '0.00';
+      }
       setState(() {
         _quote = res;
         _loading = false;
       });
     } catch (e) {
-      final amt = double.tryParse(_amountController.text) ?? 500000.0;
+      final amt = double.tryParse(raw) ?? 0.0;
       double rate = 0.00052;
       if (_sourceCurrency == 'NGN' && _destCurrency == 'USD') rate = 0.00065;
       if (_sourceCurrency == 'GBP' && _destCurrency == 'NGN') rate = 1923.08;
@@ -74,6 +78,13 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
   }
 
   Future<void> _executeConvert() async {
+    final amt = double.tryParse(_amountController.text.trim()) ?? 0.0;
+    if (amt <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter an amount greater than 0.')),
+      );
+      return;
+    }
     setState(() => _converting = true);
     try {
       final destAmt = _quote != null ? _quote!['destination_amount'] : '0.00';
@@ -173,7 +184,7 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
                     Expanded(
                       child: TextField(
                         controller: _amountController,
-                        keyboardType: TextInputType.number,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: isDark ? Colors.white : PayNoraColors.brandPrimary),
                         decoration: const InputDecoration(border: InputBorder.none, hintText: '0.00'),
                         onChanged: (_) => _fetchQuote(),
@@ -216,7 +227,7 @@ class _ExchangeScreenState extends State<ExchangeScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      _quote != null ? _quote!['destination_amount'] : '...',
+                      _quote != null ? '${_quote!['destination_amount'] ?? '0.00'}' : '0.00',
                       style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: PayNoraColors.brandSecondary),
                     ),
                     DropdownButton<String>(
