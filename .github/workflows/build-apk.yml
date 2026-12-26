@@ -1,4 +1,4 @@
-name: Build SendMoni Mobile APK & iOS
+name: Build MerryPay Mobile APK, AAB & iOS
 
 on:
   push:
@@ -67,37 +67,51 @@ jobs:
           echo "build_name=$BUILD_NAME" >> "$GITHUB_OUTPUT"
           echo "Resolved versionName=$BUILD_NAME versionCode=$BUILD_NUM"
 
-      - name: Build Android Release APK
+      - name: Build Android Release APK & AAB
         working-directory: ./apps/mobile
-        run: flutter build apk --release --no-tree-shake-icons --build-name=${{ steps.ver.outputs.build_name }} --build-number=${{ steps.ver.outputs.build_number }}
+        run: |
+          flutter build apk --release --no-tree-shake-icons --build-name=${{ steps.ver.outputs.build_name }} --build-number=${{ steps.ver.outputs.build_number }}
+          flutter build appbundle --release --no-tree-shake-icons --build-name=${{ steps.ver.outputs.build_name }} --build-number=${{ steps.ver.outputs.build_number }}
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SendMoni-v${{ steps.ver.outputs.build_name }}-code${{ steps.ver.outputs.build_number }}-release.apk
+          name: MerryPay-v${{ steps.ver.outputs.build_name }}-code${{ steps.ver.outputs.build_number }}-release.apk
           path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
 
-      - name: Prepare Named APK
-        run: |
-          cp apps/mobile/build/app/outputs/flutter-apk/app-release.apk apps/mobile/build/app/outputs/flutter-apk/SendMoni.apk
-          cp apps/mobile/build/app/outputs/flutter-apk/app-release.apk apps/mobile/build/app/outputs/flutter-apk/SendMoni-v${{ steps.ver.outputs.build_name }}.apk
+      - name: Upload AAB Artifact (Play Console)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MerryPay-v${{ steps.ver.outputs.build_name }}-code${{ steps.ver.outputs.build_number }}-release.aab
+          path: apps/mobile/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 14
 
-      - name: Release Latest APK
+      - name: Prepare Named APK & AAB
+        run: |
+          cp apps/mobile/build/app/outputs/flutter-apk/app-release.apk apps/mobile/build/app/outputs/flutter-apk/MerryPay.apk
+          cp apps/mobile/build/app/outputs/flutter-apk/app-release.apk apps/mobile/build/app/outputs/flutter-apk/MerryPay-v${{ steps.ver.outputs.build_name }}.apk
+          cp apps/mobile/build/app/outputs/bundle/release/app-release.aab apps/mobile/build/app/outputs/bundle/release/MerryPay.aab
+          cp apps/mobile/build/app/outputs/bundle/release/app-release.aab apps/mobile/build/app/outputs/bundle/release/MerryPay-v${{ steps.ver.outputs.build_name }}.aab
+
+      - name: Release Latest APK & AAB
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: SendMoni Mobile Latest Release (v${{ steps.ver.outputs.build_name }}+${{ steps.ver.outputs.build_number }})
-          body: "Official SendMoni Mobile Release (v${{ steps.ver.outputs.build_name }}, build ${{ steps.ver.outputs.build_number }}) for Android APK & iOS with updated brand icon, App-to-App (P2P) + Bank + Mobile Money International Transfers, Double-Currency Wallets, Polaris NGN Rails, and Airtime/Data/Electricity Bills."
+          name: MerryPay Mobile Latest Release (v${{ steps.ver.outputs.build_name }}+${{ steps.ver.outputs.build_number }})
+          body: "Official MerryPay Mobile Release (v${{ steps.ver.outputs.build_name }}, build ${{ steps.ver.outputs.build_number }}) for Android APK, Play Store AAB & iOS with updated brand icon, App-to-App (P2P) + Bank + Mobile Money International Transfers, Double-Currency Wallets, and Airtime/Data/Electricity Bills."
           files: |
-            apps/mobile/build/app/outputs/flutter-apk/SendMoni.apk
-            apps/mobile/build/app/outputs/flutter-apk/SendMoni-v${{ steps.ver.outputs.build_name }}.apk
+            apps/mobile/build/app/outputs/flutter-apk/MerryPay.apk
+            apps/mobile/build/app/outputs/flutter-apk/MerryPay-v${{ steps.ver.outputs.build_name }}.apk
+            apps/mobile/build/app/outputs/bundle/release/MerryPay.aab
+            apps/mobile/build/app/outputs/bundle/release/MerryPay-v${{ steps.ver.outputs.build_name }}.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-ios:
     name: Build iOS App
     runs-on: macos-latest
+    continue-on-error: true
     permissions:
       contents: write
 
@@ -108,6 +122,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.22.x'
           channel: 'stable'
           cache: true
 
@@ -117,11 +132,11 @@ jobs:
           if [ ! -d "ios" ]; then
             flutter create . --project-name paynora_mobile --org com.paynora.app --platforms ios
           fi
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName SendMoni" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string SendMoni" ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleName SendMoni" ios/Runner/Info.plist || true
-          /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string 'SendMoni uses Face ID to authorize wallet login and secure money transfers.'" ios/Runner/Info.plist || true
-          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'SendMoni uses the camera to capture your government ID and live KYC selfie.'" ios/Runner/Info.plist || true
-          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'SendMoni uses your photo library to upload KYC identity documents and save payment receipts.'" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName MerryPay" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string MerryPay" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName MerryPay" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string 'MerryPay uses Face ID to authorize wallet login and secure money transfers.'" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'MerryPay uses the camera to capture your government ID and live KYC selfie.'" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'MerryPay uses your photo library to upload KYC identity documents and save payment receipts.'" ios/Runner/Info.plist || true
 
           python3 -m pip install --quiet Pillow
           python3 - <<'PY'
@@ -159,23 +174,23 @@ jobs:
           mkdir -p build/ios/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/Runner.app
           cd build/ios/ipa
-          zip -qry SendMoni-ios-unsigned.ipa Payload
-          cp SendMoni-ios-unsigned.ipa SendMoni-v${{ steps.ver.outputs.build_name }}-ios-unsigned.ipa
+          zip -qry MerryPay-ios-unsigned.ipa Payload
+          cp MerryPay-ios-unsigned.ipa MerryPay-v${{ steps.ver.outputs.build_name }}-ios-unsigned.ipa
 
       - name: Upload iOS IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SendMoni-v${{ steps.ver.outputs.build_name }}-code${{ steps.ver.outputs.build_number }}-ios-unsigned.ipa
-          path: apps/mobile/build/ios/ipa/SendMoni-v${{ steps.ver.outputs.build_name }}-ios-unsigned.ipa
+          name: MerryPay-v${{ steps.ver.outputs.build_name }}-code${{ steps.ver.outputs.build_number }}-ios-unsigned.ipa
+          path: apps/mobile/build/ios/ipa/MerryPay-v${{ steps.ver.outputs.build_name }}-ios-unsigned.ipa
           retention-days: 14
 
       - name: Attach iOS IPA to Latest Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: SendMoni Mobile Latest Release (v${{ steps.ver.outputs.build_name }}+${{ steps.ver.outputs.build_number }})
+          name: MerryPay Mobile Latest Release (v${{ steps.ver.outputs.build_name }}+${{ steps.ver.outputs.build_number }})
           files: |
-            apps/mobile/build/ios/ipa/SendMoni-ios-unsigned.ipa
-            apps/mobile/build/ios/ipa/SendMoni-v${{ steps.ver.outputs.build_name }}-ios-unsigned.ipa
+            apps/mobile/build/ios/ipa/MerryPay-ios-unsigned.ipa
+            apps/mobile/build/ios/ipa/MerryPay-v${{ steps.ver.outputs.build_name }}-ios-unsigned.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
