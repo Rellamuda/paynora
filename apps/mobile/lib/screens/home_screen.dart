@@ -490,6 +490,30 @@ class _HomeScreenState extends State<HomeScreen> {
                         onTap: () => _pushAndRefresh(const LocalTransferScreen()),
                       ),
                       _actionButton(
+                        icon: Icons.add_circle_outline,
+                        label: 'Deposit',
+                        color: isDark ? const Color(0xFF38BDF8) : PayNoraColors.brandPrimary,
+                        onTap: () => _pushAndRefresh(const WalletsScreen()),
+                      ),
+                      _actionButton(
+                        icon: Icons.swap_horiz_rounded,
+                        label: 'Convert',
+                        color: PayNoraColors.accentPurple,
+                        onTap: () => _pushAndRefresh(const ExchangeScreen()),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _actionButton(
+                        icon: Icons.people_alt_outlined,
+                        label: 'Recipients',
+                        color: const Color(0xFFF59E0B),
+                        onTap: () => _pushAndRefresh(const RecipientsScreen()),
+                      ),
+                      _actionButton(
                         icon: Icons.phone_in_talk_rounded,
                         label: 'Airtime',
                         color: const Color(0xFFEC4899),
@@ -500,33 +524,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         label: 'Data',
                         color: const Color(0xFF14B8A6),
                         onTap: () => _pushAndRefresh(const BillsScreen(initialTab: 1)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _actionButton(
-                        icon: Icons.add_circle_outline,
-                        label: 'Deposit',
-                        color: isDark ? const Color(0xFF38BDF8) : PayNoraColors.brandPrimary,
-                        onTap: () => _pushAndRefresh(const WalletsScreen()),
-                      ),
-                      _actionButton(
-                        icon: Icons.swap_horiz_rounded,
-                        label: 'Convert',
-                        color: PayNoraColors.accentPurple,
-                        onTap: () async {
-                          await Navigator.push(context, MaterialPageRoute(builder: (_) => const ExchangeScreen()));
-                          _loadDashboard();
-                        },
-                      ),
-                      _actionButton(
-                        icon: Icons.people_alt_outlined,
-                        label: 'Recipients',
-                        color: const Color(0xFFF59E0B),
-                        onTap: () => _pushAndRefresh(const RecipientsScreen()),
                       ),
                       _actionButton(
                         icon: Icons.grid_view_rounded,
