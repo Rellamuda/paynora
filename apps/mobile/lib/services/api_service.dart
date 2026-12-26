@@ -51,17 +51,18 @@ class ApiService {
 
   Future<bool> isBiometricEnabled() async {
     final flag = await _storage.read(key: 'biometric_enabled');
-    final bioPass = await _storage.read(key: 'biometric_vault_password');
-    return flag == 'true' && (bioPass ?? '').isNotEmpty;
+    return flag == 'true';
   }
 
   Future<bool> enableBiometricLogin({String? email, String? password}) async {
     final e = (email ?? _sessionEmail ?? await _storage.read(key: 'saved_login_email') ?? '').trim();
-    final p = (password ?? _sessionPassword ?? '').trim();
-    if (e.isEmpty || p.isEmpty) return false;
+    final p = (password ?? _sessionPassword ?? await _storage.read(key: 'biometric_vault_password') ?? '').trim();
+    if (e.isEmpty) return false;
     await _storage.write(key: 'biometric_enabled', value: 'true');
     await _storage.write(key: 'biometric_vault_email', value: e);
-    await _storage.write(key: 'biometric_vault_password', value: p);
+    if (p.isNotEmpty) {
+      await _storage.write(key: 'biometric_vault_password', value: p);
+    }
     return true;
   }
 

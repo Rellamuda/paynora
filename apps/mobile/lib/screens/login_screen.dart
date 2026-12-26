@@ -138,8 +138,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final password = (bioCreds['password'] ?? '').trim();
       if (email.isEmpty || password.isEmpty) {
         setState(() {
-          _biometricReady = false;
-          _errorMessage = 'Please sign in with your password once and re-enable Fingerprint Sign-In in Vault.';
+          _errorMessage = 'Please sign in with your password once to sync your fingerprint vault.';
         });
         return;
       }
@@ -713,34 +712,50 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Sign In Button
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: PayNoraColors.brandSecondary,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            elevation: 2,
-          ),
-          onPressed: _loading ? null : _handleLogin,
-          child: _loading
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : const Text('Sign In to Account →', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-        ),
-        if (_biometricReady) ...[
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: PayNoraColors.brandSecondary,
-              side: const BorderSide(color: PayNoraColors.brandSecondary, width: 1.5),
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        // Sign In Button + Smart Thumbprint Biometric Button beside it
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: PayNoraColors.brandSecondary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  elevation: 2,
+                ),
+                onPressed: _loading ? null : _handleLogin,
+                child: _loading
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('Sign In to Account →', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              ),
             ),
-            onPressed: _loading ? null : _handleBiometricLogin,
-            icon: const Icon(Icons.fingerprint_rounded, size: 24),
-            label: const Text('Sign In with Fingerprint', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-          ),
-        ],
+            if (_biometricReady) ...[
+              const SizedBox(width: 12),
+              Tooltip(
+                message: 'Sign in with Thumbprint',
+                child: InkWell(
+                  onTap: _loading ? null : _handleBiometricLogin,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      color: PayNoraColors.brandSecondary.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: PayNoraColors.brandSecondary, width: 1.5),
+                    ),
+                    child: const Icon(
+                      Icons.fingerprint_rounded,
+                      size: 30,
+                      color: PayNoraColors.brandSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ],
     );
   }
