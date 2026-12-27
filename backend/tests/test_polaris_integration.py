@@ -106,6 +106,7 @@ def test_polaris_disburse_and_primary_ngn_routing():
     mock_ctx.__aenter__.return_value = mock_http_client
 
     with (
+        patch.object(settings, "POLARIS_ENABLED", True),
         patch.object(settings, "POLARIS_API_KEY", "test_api_key"),
         patch.object(settings, "POLARIS_SECRET_KEY", "test_secret_key"),
         patch.object(settings, "POLARIS_MOCK_MODE", "Live"),
@@ -114,8 +115,8 @@ def test_polaris_disburse_and_primary_ngn_routing():
         res = asyncio.run(
             BankingEngine.disburse_payout(
                 transfer_id="tx_999",
-                account_bank="058",
-                account_number="0123456789",
+                account_bank="999992",  # Paystack OPay code -> must map to NIBSS 100004 for Polaris
+                account_number="08031234567",  # 11-digit phone -> must normalize to 10-digit OPay NUBAN
                 amount="15000.00",
                 currency="NGN",
                 recipient_name="Chidi Amadi",
@@ -132,8 +133,8 @@ def test_polaris_disburse_and_primary_ngn_routing():
     assert sent_payload["request_type"] == "disburse"
     assert sent_payload["auth"]["auth_provider"] == "Polaris"
     assert sent_payload["transaction"]["amount"] == 1500000
-    assert sent_payload["transaction"]["details"]["destination_account"] == "0123456789"
-    assert sent_payload["transaction"]["details"]["destination_bank_code"] == "058"
+    assert sent_payload["transaction"]["details"]["destination_account"] == "8031234567"
+    assert sent_payload["transaction"]["details"]["destination_bank_code"] == "100004"
 
 
 def test_polaris_webhook_signature_and_idempotent_wallet_credit():
@@ -195,3 +196,197 @@ def test_polaris_webhook_signature_and_idempotent_wallet_credit():
 
     with patch.object(settings, "POLARIS_SECRET_KEY", secret):
         asyncio.run(_exercise_webhook())
+
+
+def test_paystack_otp_hold_does_not_debit_wallet_and_stuck_transfer_auto_refunds():
+    """
+    1. When Paystack POST /transfer returns data.status == 'otp' (Transfer OTP enabled),
+       create_transfer must reject the payout and NEVER deduct the sender's wallet.
+    2. When an existing transfer was previously recorded in OTP/failed state, calling
+       GET /api/v1/transfers or POST /api/v1/transfers/{id}/reconcile auto-refunds amount + fee.
+    3. When Paystack sends a signed transfer.reversed webhook, the wallet is refunded once.
+    """
+    import hmac as hmac_mod
+    import json as json_mod
+    from app.api.v1.transfers import TRANSFERS_LIST
+
+    rec_resp = MagicMock()
+    rec_resp.status_code = 201
+    rec_resp.json.return_value = {"status": True, "data": {"recipient_code": "RCP_opay_test"}}
+
+    otp_tx_resp = MagicMock()
+    otp_tx_resp.status_code = 200
+    otp_tx_resp.json.return_value = {
+        "status": True,
+        "message": "Transfer requires OTP to continue",
+        "data": {"status": "otp", "transfer_code": "TRF_otp_stuck_1"},
+    }
+
+    verify_otp_resp = MagicMock()
+    verify_otp_resp.status_code = 200
+    verify_otp_resp.json.return_value = {
+        "status": True,
+        "data": {"status": "otp", "transfer_code": "TRF_legacy_otp"},
+    }
+
+    mock_http_client = AsyncMock()
+    mock_http_client.post.side_effect = [rec_resp, otp_tx_resp]
+    mock_http_client.get.return_value = verify_otp_resp
+    mock_ctx = AsyncMock()
+    mock_ctx.__aenter__.return_value = mock_http_client
+
+    async def _run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+            await ac.post("/api/v1/auth/register", json={
+                "first_name": "Eric",
+                "last_name": "Opay",
+                "email": "eric.opay.test@example.com",
+                "phone": "+2348039998877",
+                "country_iso": "NG",
+                "password": "SecurePassword2026!",
+            })
+            login_res = await ac.post("/api/v1/auth/login", json={
+                "email": "eric.opay.test@example.com",
+                "password": "SecurePassword2026!",
+            })
+            token = login_res.json()["access_token"]
+            user_id = login_res.json()["user"]["user_id"]
+            headers = {"Authorization": f"Bearer {token}"}
+
+            await ac.post("/api/v1/wallets/fund", json={"currency": "NGN", "amount": "10000.00"}, headers=headers)
+
+            # A. Paystack returns status='otp' -> HTTP 400 and wallet stays at 10,000.00
+            bad_trf = await ac.post(
+                "/api/v1/transfers",
+                json={
+                    "source_currency": "NGN",
+                    "destination_currency": "NGN",
+                    "source_amount": "5000.00",
+                    "recipient_name": "ERIC OPAY",
+                    "source_country": "NG",
+                    "destination_country": "NG",
+                    "payout_method": "LOCAL_BANK",
+                    "account_details": {
+                        "account_number": "08039998877",
+                        "bank_code": "999992",
+                        "institution": "OPay Digital Services",
+                    },
+                },
+                headers={**headers, "Idempotency-Key": "idemp_opay_otp_block_1"},
+            )
+            assert bad_trf.status_code == 400
+            assert "OTP" in bad_trf.json()["detail"]
+
+            w_after = await ac.get("/api/v1/wallets", headers=headers)
+            ngn_bal = next(w["available_balance"] for w in w_after.json()["wallets"] if w["currency"] == "NGN")
+            assert ngn_bal == "10000.00"
+
+            # B. Crash inside disburse_payout -> HTTP 502 and wallet STILL untouched at 10,000.00
+            with patch("app.providers.banking.BankingEngine.disburse_payout", side_effect=RuntimeError("boom")):
+                crash_trf = await ac.post(
+                    "/api/v1/transfers",
+                    json={
+                        "source_currency": "NGN",
+                        "destination_currency": "NGN",
+                        "source_amount": "2000.00",
+                        "recipient_name": "ERIC OPAY",
+                        "source_country": "NG",
+                        "destination_country": "NG",
+                        "payout_method": "LOCAL_BANK",
+                        "account_details": {"account_number": "8039998877", "bank_code": "999992"},
+                    },
+                    headers={**headers, "Idempotency-Key": "idemp_opay_crash_block_1"},
+                )
+                assert crash_trf.status_code == 502
+
+            w_after_crash = await ac.get("/api/v1/wallets", headers=headers)
+            ngn_bal_crash = next(w["available_balance"] for w in w_after_crash.json()["wallets"] if w["currency"] == "NGN")
+            assert ngn_bal_crash == "10000.00"
+
+            # C. Legacy stuck OTP transfer already deducted (e.g. 5000 + 25 fee = 5025) -> auto-refunds on GET /transfers
+            wallets = WalletEngine.get_user_wallets(user_id)
+            ngn_w = next(w for w in wallets if w["currency"] == "NGN")
+            ngn_w["available_balance"] = "4975.00"
+            TRANSFERS_LIST.insert(0, {
+                "transfer_id": "trf_legacy_stuck_opay",
+                "user_id": user_id,
+                "source_currency": "NGN",
+                "source_amount": "5000.00",
+                "estimated_fee": "25.00",
+                "total_debited": "5025.00",
+                "debited": True,
+                "destination_currency": "NGN",
+                "destination_amount": "5000.00",
+                "recipient_name": "ERIC OPAY",
+                "state": "COMPLETED",
+                "wallet_balance_after": "4975.00",
+                "disbursal": {
+                    "status": "SUCCESS",
+                    "gateway": "PAYSTACK",
+                    "disbursal_status": "OTP",
+                    "provider_transfer_id": "TRF_legacy_otp",
+                    "reference": "payout_trf_legacy_stuck_opay",
+                },
+                "created_at": "2026-12-27T13:00:00Z",
+            })
+
+            list_res = await ac.get("/api/v1/transfers", headers=headers)
+            assert list_res.status_code == 200
+            reconciled_tx = next(t for t in list_res.json()["transfers"] if t["transfer_id"] == "trf_legacy_stuck_opay")
+            assert reconciled_tx["state"] == "REFUNDED"
+            assert reconciled_tx["refund_amount"] == "5025.00"
+
+            w_refunded = await ac.get("/api/v1/wallets", headers=headers)
+            assert next(w["available_balance"] for w in w_refunded.json()["wallets"] if w["currency"] == "NGN") == "10000.00"
+
+            # D. Signed Paystack transfer.reversed webhook refunds once (idempotent)
+            ngn_w["available_balance"] = "6975.00"
+            TRANSFERS_LIST.insert(0, {
+                "transfer_id": "trf_nip_reversed_1",
+                "user_id": user_id,
+                "source_currency": "NGN",
+                "source_amount": "3000.00",
+                "estimated_fee": "25.00",
+                "total_debited": "3025.00",
+                "debited": True,
+                "destination_currency": "NGN",
+                "destination_amount": "3000.00",
+                "recipient_name": "ERIC OPAY",
+                "state": "PAYOUT_PROCESSING",
+                "wallet_balance_after": "6975.00",
+                "disbursal": {
+                    "status": "SUCCESS",
+                    "gateway": "PAYSTACK",
+                    "disbursal_status": "PENDING",
+                    "provider_transfer_id": "TRF_rev_1",
+                    "reference": "payout_trf_nip_reversed_1",
+                },
+                "created_at": "2026-12-27T14:00:00Z",
+            })
+            wh_payload = {
+                "event": "transfer.reversed",
+                "data": {
+                    "reference": "payout_trf_nip_reversed_1",
+                    "transfer_code": "TRF_rev_1",
+                    "reason": "NIBSS NIP destination timeout",
+                },
+            }
+            raw_bytes = json_mod.dumps(wh_payload).encode("utf-8")
+            sig = hmac_mod.new(b"sk_live_test_secret", raw_bytes, hashlib.sha512).hexdigest()
+            wh_res = await ac.post(
+                "/api/v1/webhooks/paystack",
+                content=raw_bytes,
+                headers={"Content-Type": "application/json", "x-paystack-signature": sig},
+            )
+            assert wh_res.status_code == 200
+            w_after_wh = await ac.get("/api/v1/wallets", headers=headers)
+            assert next(w["available_balance"] for w in w_after_wh.json()["wallets"] if w["currency"] == "NGN") == "10000.00"
+
+    with (
+        patch.object(settings, "POLARIS_ENABLED", False),
+        patch.object(settings, "PAYSTACK_SECRET_KEY", "sk_live_test_secret"),
+        patch.object(settings, "FLW_SECRET_KEY", ""),
+        patch("app.providers.banking.httpx.AsyncClient", return_value=mock_ctx),
+    ):
+        asyncio.run(_run())

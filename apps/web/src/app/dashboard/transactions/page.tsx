@@ -67,7 +67,7 @@ export default function TransactionsPage() {
       {/* Filter and Search Bar */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', gap: '16px' }}>
         <div style={{ display: 'flex', gap: '8px' }}>
-          {['ALL', 'COMPLETED', 'PROCESSING', 'AWAITING_CONFIRMATION'].map(f => (
+          {['ALL', 'COMPLETED', 'PROCESSING', 'REFUNDED'].map(f => (
             <button
               key={f}
               onClick={() => setFilter(f)}
@@ -146,7 +146,7 @@ export default function TransactionsPage() {
                   </td>
                   <td style={{ padding: '16px 20px', textAlign: 'right' }}>
                     <div style={{ display: 'inline-flex', gap: '8px' }}>
-                      {tx.state !== 'COMPLETED' && (
+                      {tx.state !== 'COMPLETED' && tx.state !== 'REFUNDED' && tx.state !== 'FAILED' && (
                         <button
                           onClick={() => handleConfirm(tx.transfer_id)}
                           style={{ padding: '6px 10px', background: '#00C853', color: '#FFF', border: 'none', borderRadius: '6px', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}

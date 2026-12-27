@@ -834,12 +834,24 @@ class _SendScreenState extends State<SendScreen> {
 
     setState(() => _sending = true);
     try {
+      String? momoBankCode;
+      if (_payoutMethod != 'BANK' && _destCountry == 'NG') {
+        const ngWalletCodes = {
+          'OPay Wallet': '999992',
+          'PalmPay Wallet': '999991',
+          'Moniepoint Wallet': '50515',
+          'MTN MoMo PSB': '120003',
+          'Airtel SmartCash PSB': '120004',
+          'Paga': '100002',
+        };
+        momoBankCode = ngWalletCodes[_momoProvider];
+      }
       final payload = {
         'source_currency': _sourceCurrency,
         'destination_currency': _destCurrency,
         'source_amount': amt.toStringAsFixed(2),
         'recipient_name': recipientName,
-        'source_country': _sourceCurrency == 'GBP' ? 'GB' : 'US',
+        'source_country': _sourceCurrency == 'GBP' ? 'GB' : (_sourceCurrency == 'NGN' ? 'NG' : 'US'),
         'destination_country': _destCountry,
         'recipient_currency_mode': 'LOCAL_CURRENCY',
         'payout_method': _payoutMethod == 'BANK' ? 'LOCAL_BANK' : 'MOBILE_MONEY',
@@ -847,6 +859,7 @@ class _SendScreenState extends State<SendScreen> {
           'account_number': _accountNumberController.text.trim(),
           'institution': _payoutMethod == 'BANK' ? (_selectedBank?['name'] ?? 'Commercial Bank') : _momoProvider,
           if (_selectedBank != null) 'bank_code': '${_selectedBank!['code']}',
+          if (_selectedBank == null && momoBankCode != null) 'bank_code': momoBankCode,
         }
       };
 
@@ -856,19 +869,14 @@ class _SendScreenState extends State<SendScreen> {
         _successTx = res;
         _sending = false;
       });
-    } catch (_) {
-      setState(() {
-        _successTx = {
-          'transfer_id': 'trf_${DateTime.now().millisecondsSinceEpoch.toRadixString(16)}',
-          'source_amount': amt.toStringAsFixed(2),
-          'source_currency': _sourceCurrency,
-          'recipient_name': recipientName,
-          'destination_currency': _destCurrency,
-          'destination_amount': _quote?['destination_amount'] ?? '',
-          'state': 'COMPLETED',
-        };
-        _sending = false;
-      });
+    } catch (e) {
+      String msg = 'Transfer could not be completed. Your wallet has not been debited.';
+      try {
+        final d = (e as dynamic).response?.data?['detail'];
+        if (d != null) msg = '$d';
+      } catch (_) {}
+      setState(() => _sending = false);
+      _snack(msg);
     }
   }
 

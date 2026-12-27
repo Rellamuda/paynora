@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     POLARIS_BASE_URL: str = os.getenv("POLARIS_BASE_URL", "https://api.openbanking.vulte.ng")
     POLARIS_MOCK_MODE: str = os.getenv("POLARIS_MOCK_MODE", "Live")  # "Live" | "Inspect"
     POLARIS_APP_ID: str = os.getenv("POLARIS_APP_ID", "6b1671c41d160fb150d6d36a")
+    POLARIS_ENABLED: bool = os.getenv("POLARIS_ENABLED", "false").strip().lower() in ("1", "true", "yes")
 
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")

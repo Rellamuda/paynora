@@ -121,8 +121,28 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Map<String, dynamic> _statusBadgeMeta(String rawState) {
+    final s = rawState.toUpperCase();
+    if (s == 'COMPLETED') {
+      return {'label': 'DELIVERED', 'fg': PayNoraColors.success, 'bg': PayNoraColors.successBg};
+    }
+    if (s == 'REFUNDED') {
+      return {'label': 'REFUNDED', 'fg': PayNoraColors.accentPurple, 'bg': PayNoraColors.accentPurple.withOpacity(0.15)};
+    }
+    if (s == 'FAILED' || s == 'CANCELLED') {
+      return {'label': s, 'fg': PayNoraColors.error, 'bg': PayNoraColors.errorBg};
+    }
+    return {'label': 'PROCESSING', 'fg': PayNoraColors.warning, 'bg': PayNoraColors.warningBg};
+  }
+
   void _showTransactionDetails(Map<String, dynamic> tx) {
     final isDark = ThemeNotifier.instance.isDarkMode;
+    final txId = '${tx['transfer_id'] ?? ''}';
+    final state = '${tx['state'] ?? 'COMPLETED'}'.toUpperCase();
+    final badge = _statusBadgeMeta(state);
+    final canReconcile = txId.startsWith('trf_') && state != 'REFUNDED';
+    bool reconciling = false;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -130,44 +150,45 @@ class _HomeScreenState extends State<HomeScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (context) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withOpacity(0.3),
-                    borderRadius: BorderRadius.circular(10),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) => Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.withOpacity(0.3),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Transaction Receipt',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: PayNoraColors.successBg,
-                      borderRadius: BorderRadius.circular(12),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Transaction Receipt',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                     ),
-                    child: const Text(
-                      '● DELIVERED',
-                      style: TextStyle(color: PayNoraColors.success, fontWeight: FontWeight.bold, fontSize: 11),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: badge['bg'] as Color,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '● ${badge['label']}',
+                        style: TextStyle(color: badge['fg'] as Color, fontWeight: FontWeight.bold, fontSize: 11),
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(16),
@@ -263,6 +284,43 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
+              if (canReconcile) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: reconciling
+                        ? null
+                        : () async {
+                            setSheetState(() => reconciling = true);
+                            try {
+                              final res = await _api.reconcileTransfer(txId);
+                              if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                              await _loadDashboard();
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('${res['message'] ?? 'Transfer status verified.'}')),
+                                );
+                              }
+                            } catch (_) {
+                              setSheetState(() => reconciling = false);
+                            }
+                          },
+                    icon: reconciling
+                        ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.sync_problem_rounded, size: 17, color: PayNoraColors.warning),
+                    label: const Text(
+                      'Not received by bank? Verify Status / Refund',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: PayNoraColors.warning),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      side: const BorderSide(color: PayNoraColors.warning),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
@@ -273,12 +331,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.pop(sheetCtx),
                   child: const Text('Close Receipt', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 ),
               ),
             ],
           ),
+        ),
         );
       },
     );
@@ -734,6 +793,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     final amt = tx['source_amount'] ?? '0.00';
                     final recipient = tx['recipient_name'] ?? 'Recipient';
                     final id = tx['transfer_id'] ?? 'trf_001';
+                    final stateStr = '${tx['state'] ?? 'COMPLETED'}'.toUpperCase();
+                    final badge = _statusBadgeMeta(stateStr);
+                    final isRefunded = stateStr == 'REFUNDED';
+                    final isCredit = tx['direction'] == 'CREDIT' || isRefunded;
 
                     return Card(
                       color: isDark ? PayNoraColors.darkCard : Colors.white,
@@ -742,7 +805,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         onTap: () => _showTransactionDetails(tx),
                         leading: CircleAvatar(
                           backgroundColor: isDark ? PayNoraColors.darkCardSubtle : PayNoraColors.lightCardSubtle,
-                          child: const Icon(Icons.arrow_upward_rounded, color: PayNoraColors.brandSecondary, size: 20),
+                          child: Icon(
+                            isRefunded ? Icons.replay_rounded : (isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded),
+                            color: isRefunded ? PayNoraColors.accentPurple : PayNoraColors.brandSecondary,
+                            size: 20,
+                          ),
                         ),
                         title: Text(
                           recipient,
@@ -753,7 +820,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                         subtitle: Text(
-                          '$id • Dispatched',
+                          isRefunded ? '$id • Refunded to wallet' : '$id • ${badge['label']}',
                           style: const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
                         trailing: Column(
@@ -761,23 +828,23 @@ class _HomeScreenState extends State<HomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              '-$amt $curr',
+                              '${isCredit ? '+' : '-'}$amt $curr',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14,
-                                color: isDark ? Colors.white : PayNoraColors.lightTextPrimary,
+                                color: isRefunded ? PayNoraColors.accentPurple : (isDark ? Colors.white : PayNoraColors.lightTextPrimary),
                               ),
                             ),
                             const SizedBox(height: 2),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: PayNoraColors.successBg,
+                                color: badge['bg'] as Color,
                                 borderRadius: BorderRadius.circular(4),
                               ),
-                              child: const Text(
-                                'DELIVERED',
-                                style: TextStyle(color: PayNoraColors.success, fontSize: 9, fontWeight: FontWeight.bold),
+                              child: Text(
+                                '${badge['label']}',
+                                style: TextStyle(color: badge['fg'] as Color, fontSize: 9, fontWeight: FontWeight.bold),
                               ),
                             ),
                           ],

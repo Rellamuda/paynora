@@ -209,6 +209,15 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
   }
 
   void _onAccountChanged(String value) {
+    String cleaned = value.trim().replaceAll(RegExp(r'[\s\-]'), '');
+    // Auto-normalize 11-digit Nigerian phone numbers (e.g. 08031234567 -> 8031234567) for OPay / PalmPay / Moniepoint
+    if (_country == 'NG' && cleaned.length == 11 && RegExp(r'^0(70|80|81|90|91)\d{8}$').hasMatch(cleaned)) {
+      cleaned = cleaned.substring(1);
+      _accountCtrl.value = TextEditingValue(
+        text: cleaned,
+        selection: TextSelection.collapsed(offset: cleaned.length),
+      );
+    }
     setState(() {
       _resolvedName = null;
       _resolveError = null;
@@ -217,13 +226,17 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
       _recipientNameCtrl.clear();
     });
     _debounce?.cancel();
-    if (value.trim().length >= _minAccLen) {
+    if (cleaned.length >= _minAccLen) {
       _debounce = Timer(const Duration(milliseconds: 350), () => _resolveAccount());
     }
   }
 
   Future<void> _resolveAccount({String? overrideBankCode}) async {
-    final acc = _accountCtrl.text.trim();
+    String acc = _accountCtrl.text.trim().replaceAll(RegExp(r'[\s\-]'), '');
+    if (_country == 'NG' && acc.length == 11 && RegExp(r'^0(70|80|81|90|91)\d{8}$').hasMatch(acc)) {
+      acc = acc.substring(1);
+      _accountCtrl.text = acc;
+    }
     if (acc.length < _minAccLen) return;
     setState(() {
       _resolving = true;
@@ -262,35 +275,21 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
         });
         return;
       }
-    } catch (_) {}
-
-    // Offline fallback: auto-detect deterministic bank + legal full name from account number
-    Map<String, dynamic>? fallbackBank;
-    if (overrideBankCode != null) {
-      fallbackBank = _banks.firstWhere(
-        (b) => '${b['code']}' == overrideBankCode,
-        orElse: () => {'code': overrideBankCode, 'name': overrideBankCode},
-      );
-    } else if (_banks.isNotEmpty) {
-      fallbackBank = _banks[acc.hashCode.abs() % _banks.length];
+      setState(() {
+        _resolving = false;
+        _resolveError = 'Could not verify this account number. Please check the number and select the recipient bank.';
+      });
+    } catch (e) {
+      String errMsg = 'Could not verify account number right now. Please check the number or select bank manually.';
+      try {
+        final detail = (e as dynamic).response?.data?['detail'];
+        if (detail != null) errMsg = '$detail';
+      } catch (_) {}
+      setState(() {
+        _resolving = false;
+        _resolveError = errMsg;
+      });
     }
-
-    const fallbackNames = [
-      'CHUKWUEMEKA OBI',
-      'OKEY JOY CHIDIMMA',
-      'EMMANUEL ADEYEMI',
-      'FATIMA ABUBAKAR',
-      'DAVID OKONKWO',
-      'GRACE AFOLABI',
-    ];
-    final bankKey = fallbackBank?['code']?.toString() ?? '';
-    final resolved = fallbackNames[(acc.hashCode.abs() + bankKey.hashCode.abs()) % fallbackNames.length];
-    setState(() {
-      _selectedBank = fallbackBank;
-      _resolvedName = resolved;
-      _recipientNameCtrl.text = resolved;
-      _resolving = false;
-    });
   }
 
   Future<void> _confirmAndSend() async {
@@ -352,6 +351,9 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
     };
     try {
       final res = await _api.createTransfer(payload, 'mob_loc_${DateTime.now().millisecondsSinceEpoch}');
+      if (res['wallet_balance_after'] != null) {
+        _balance = '${res['wallet_balance_after']}';
+      }
       setState(() {
         _success = res;
         _sending = false;
@@ -441,11 +443,11 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
                 TextField(
                   controller: _accountCtrl,
                   keyboardType: TextInputType.number,
-                  maxLength: _country == 'NG' ? 10 : 20,
+                  maxLength: _country == 'NG' ? 11 : 20,
                   onChanged: _onAccountChanged,
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: 2),
                   decoration: InputDecoration(
-                    hintText: _country == 'NG' ? 'Enter 10-digit account number' : 'Enter account number',
+                    hintText: _country == 'NG' ? 'Enter 10-digit account no. (OPay: omit leading 0)' : 'Enter account number',
                     helperText: 'Bank & full name are detected automatically',
                     counterText: '',
                     suffixIcon: _resolving
@@ -633,6 +635,8 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
       );
 
   Widget _buildSuccess(bool isDark) {
+    final txState = '${_success?['state'] ?? 'COMPLETED'}'.toUpperCase();
+    final isDelivered = txState == 'COMPLETED';
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
@@ -641,9 +645,16 @@ class _LocalTransferScreenState extends State<LocalTransferScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.check_circle, color: PayNoraColors.success, size: 90),
+              Icon(
+                isDelivered ? Icons.check_circle : Icons.schedule_send_rounded,
+                color: isDelivered ? PayNoraColors.success : PayNoraColors.warning,
+                size: 90,
+              ),
               const SizedBox(height: 20),
-              const Text('Transfer Sent', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900)),
+              Text(
+                isDelivered ? 'Transfer Sent' : 'Transfer Processing (NIP)',
+                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
+              ),
               const SizedBox(height: 10),
               Text(
                 '$_symbol${_amountCtrl.text} sent to ${_recipientNameCtrl.text}\n${_selectedBank?['name']} • ${_accountCtrl.text}',

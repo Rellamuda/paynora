@@ -316,6 +316,24 @@ class ApiService {
     return res.data['transfers'] ?? [];
   }
 
+  Future<Map<String, dynamic>> reconcileTransfer(String transferId) async {
+    final headers = await _authHeaders();
+    final res = await _dio.post(
+      '/transfers/$transferId/reconcile',
+      options: Options(headers: headers),
+    );
+    return res.data;
+  }
+
+  Future<Map<String, dynamic>> reconcileAllTransfers() async {
+    final headers = await _authHeaders();
+    final res = await _dio.post(
+      '/transfers/reconcile',
+      options: Options(headers: headers),
+    );
+    return res.data;
+  }
+
   // Beneficiaries
   Future<List<dynamic>> getBeneficiaries() async {
     final headers = await _authHeaders();

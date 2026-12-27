@@ -180,6 +180,7 @@ async def handle_provider_webhook(
 
     data_obj = payload.get("data") if isinstance(payload, dict) and isinstance(payload.get("data"), dict) else {}
     details_obj = payload.get("details") if isinstance(payload, dict) and isinstance(payload.get("details"), dict) else {}
+    event_name = str(payload.get("event") or payload.get("request_type") or "").strip().lower() if isinstance(payload, dict) else ""
     ref_id = (
         data_obj.get("reference")
         or data_obj.get("tx_ref")
@@ -187,8 +188,14 @@ async def handle_provider_webhook(
         or details_obj.get("transaction_ref")
         or (payload.get("request_ref") if isinstance(payload, dict) else None)
     )
-    webhook_id = x_webhook_id or payload.get("event_id") or (f"{provider_name}_{ref_id}" if ref_id else f"wh_{hashlib.sha256(body_bytes).hexdigest()[:16]}")
-    if webhook_id in PROCESSED_WEBHOOKS or (ref_id and f"{provider_name}_{ref_id}" in PROCESSED_WEBHOOKS):
+    dedup_ref = f"{provider_name}_{event_name}_{ref_id}" if (ref_id and event_name) else (f"{provider_name}_{ref_id}" if ref_id else None)
+    legacy_charge_ref = f"{provider_name}_{ref_id}" if (ref_id and not event_name.startswith("transfer.")) else None
+    webhook_id = x_webhook_id or payload.get("event_id") or dedup_ref or f"wh_{hashlib.sha256(body_bytes).hexdigest()[:16]}"
+    if (
+        webhook_id in PROCESSED_WEBHOOKS
+        or (dedup_ref and dedup_ref in PROCESSED_WEBHOOKS)
+        or (legacy_charge_ref and legacy_charge_ref in PROCESSED_WEBHOOKS)
+    ):
         return {
             "status": "ALREADY_PROCESSED",
             "webhook_id": webhook_id,
@@ -232,6 +239,24 @@ async def handle_provider_webhook(
                     )
                 except Exception as e:
                     print(f"Error auto-crediting wallet via Flutterwave webhook: {e}")
+        elif event == "transfer.completed":
+            from app.api.v1.transfers import find_transfer_by_payout_ref, persist_transfers_db, refund_failed_transfer
+            from app.transfers.state_machine import TransferState
+
+            t_ref = data.get("reference")
+            t_id = data.get("id")
+            t_status = str(data.get("status") or "").strip().upper()
+            matched_tx = find_transfer_by_payout_ref(reference=t_ref, provider_transfer_id=t_id)
+            if matched_tx:
+                if t_status == "SUCCESSFUL":
+                    matched_tx["state"] = TransferState.COMPLETED
+                    if isinstance(matched_tx.get("disbursal"), dict):
+                        matched_tx["disbursal"]["disbursal_status"] = "COMPLETED"
+                    persist_transfers_db()
+                elif t_status in ("FAILED", "REVERSED"):
+                    reason = str(data.get("complete_message") or "Flutterwave bank payout failed/reversed")
+                    refund_failed_transfer(matched_tx, reason)
+                    credited_user_id = str(matched_tx.get("user_id") or "") or None
 
     elif provider_name == "paystack":
         event = payload.get("event")
@@ -267,6 +292,24 @@ async def handle_provider_webhook(
                     )
                 except Exception as e:
                     print(f"Error auto-crediting wallet via Paystack webhook: {e}")
+        elif event in ("transfer.success", "transfer.failed", "transfer.reversed"):
+            from app.api.v1.transfers import find_transfer_by_payout_ref, persist_transfers_db, refund_failed_transfer
+            from app.transfers.state_machine import TransferState
+
+            data = payload.get("data", {})
+            t_ref = data.get("reference")
+            t_code = data.get("transfer_code") or data.get("id")
+            matched_tx = find_transfer_by_payout_ref(reference=t_ref, provider_transfer_id=t_code)
+            if matched_tx:
+                if event == "transfer.success":
+                    matched_tx["state"] = TransferState.COMPLETED
+                    if isinstance(matched_tx.get("disbursal"), dict):
+                        matched_tx["disbursal"]["disbursal_status"] = "COMPLETED"
+                    persist_transfers_db()
+                else:
+                    reason = str(data.get("reason") or f"Paystack {event} — bank payout reversed")
+                    refund_failed_transfer(matched_tx, reason)
+                    credited_user_id = str(matched_tx.get("user_id") or "") or None
 
     elif provider_name in ("polaris", "vulte", "onepipe") and isinstance(payload, dict):
         # Polaris Bank (Vulte / OnePipe) Transaction Notification webhook — instant T+0 NUBAN credit

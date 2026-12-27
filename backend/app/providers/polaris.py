@@ -255,12 +255,21 @@ class PolarisVulteClient:
 
         top_status = str(data.get("status") or "").lower()
         body_data = data.get("data") or {}
+        if not isinstance(body_data, dict):
+            body_data = {}
         prov_resp = body_data.get("provider_response") or {}
         if not isinstance(prov_resp, dict):
             prov_resp = {}
+        inner_error = body_data.get("error") or data.get("errors")
+        prov_code = str(body_data.get("provider_response_code") or prov_resp.get("response_code") or "00").strip()
 
-        if resp.status_code in (200, 201) and top_status in ("successful", "success", "pending", "processing"):
-            disbursal_status = "COMPLETED" if top_status in ("successful", "success") else "PENDING"
+        if (
+            resp.status_code in (200, 201)
+            and top_status in ("successful", "success", "pending", "processing")
+            and not inner_error
+            and prov_code in ("00", "09", "0", "")
+        ):
+            disbursal_status = "COMPLETED" if top_status in ("successful", "success") and prov_code in ("00", "") else "PENDING"
             return {
                 "status": "SUCCESS",
                 "gateway": "POLARIS",

@@ -41,16 +41,21 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
   void _showTransactionDetails(Map<String, dynamic> tx) {
     final isDark = ThemeNotifier.instance.isDarkMode;
-    final state = tx['state'] ?? 'COMPLETED';
+    final state = '${tx['state'] ?? 'COMPLETED'}'.toUpperCase();
     final isCompleted = state == 'COMPLETED';
+    final isRefunded = state == 'REFUNDED';
+    final txId = '${tx['transfer_id'] ?? ''}';
+    final canReconcile = txId.startsWith('trf_') && !isRefunded;
+    bool reconciling = false;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: isDark ? PayNoraColors.darkSurface : Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (context) {
-        return Padding(
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) => Padding(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -65,12 +70,20 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: isCompleted ? PayNoraColors.successBg : PayNoraColors.warningBg,
+                      color: isCompleted
+                          ? PayNoraColors.successBg
+                          : (isRefunded ? PayNoraColors.accentPurple.withOpacity(0.15) : PayNoraColors.warningBg),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      isCompleted ? '● DELIVERED' : '● IN-FLIGHT',
-                      style: TextStyle(color: isCompleted ? PayNoraColors.success : PayNoraColors.warning, fontWeight: FontWeight.bold, fontSize: 11),
+                      isCompleted ? '● DELIVERED' : (isRefunded ? '● REFUNDED' : '● IN-FLIGHT'),
+                      style: TextStyle(
+                        color: isCompleted
+                            ? PayNoraColors.success
+                            : (isRefunded ? PayNoraColors.accentPurple : PayNoraColors.warning),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
                 ],
@@ -193,6 +206,43 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   ),
                 ],
               ),
+              if (canReconcile) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: reconciling
+                        ? null
+                        : () async {
+                            setSheetState(() => reconciling = true);
+                            try {
+                              final res = await _api.reconcileTransfer(txId);
+                              if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                              await _loadTransfers();
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('${res['message'] ?? 'Transfer status verified.'}')),
+                                );
+                              }
+                            } catch (_) {
+                              setSheetState(() => reconciling = false);
+                            }
+                          },
+                    icon: reconciling
+                        ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.sync_problem_rounded, size: 17, color: PayNoraColors.warning),
+                    label: const Text(
+                      'Not received by bank? Verify Status / Refund',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: PayNoraColors.warning),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      side: const BorderSide(color: PayNoraColors.warning),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
@@ -203,12 +253,13 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.pop(sheetCtx),
                   child: const Text('Close Tracking Sheet', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                 ),
               ),
             ],
           ),
+        ),
         );
       },
     );
@@ -325,8 +376,9 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               final id = tx['transfer_id'] ?? 'trf_001';
               final amt = tx['source_amount'] ?? '0.00';
               final curr = tx['source_currency'] ?? 'NGN';
-              final state = tx['state'] ?? 'COMPLETED';
+              final state = '${tx['state'] ?? 'COMPLETED'}'.toUpperCase();
               final isCompleted = state == 'COMPLETED';
+              final isRefunded = state == 'REFUNDED';
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -340,8 +392,10 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   leading: CircleAvatar(
                     backgroundColor: isDark ? PayNoraColors.darkCardSubtle : PayNoraColors.lightCardSubtle,
                     child: Icon(
-                      isCompleted ? Icons.check_circle_outline : Icons.sync,
-                      color: isCompleted ? PayNoraColors.brandSecondary : PayNoraColors.warning,
+                      isCompleted ? Icons.check_circle_outline : (isRefunded ? Icons.replay_rounded : Icons.sync),
+                      color: isCompleted
+                          ? PayNoraColors.brandSecondary
+                          : (isRefunded ? PayNoraColors.accentPurple : PayNoraColors.warning),
                       size: 22,
                     ),
                   ),
@@ -349,25 +403,40 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     recipient,
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: isDark ? Colors.white : PayNoraColors.lightTextPrimary),
                   ),
-                  subtitle: Text('$id • Tap to track clearing', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                  subtitle: Text(
+                    isRefunded ? '$id • Refunded to wallet' : '$id • Tap to track clearing',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
-                        '-$amt $curr',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: isDark ? Colors.white : PayNoraColors.lightTextPrimary),
+                        '${isRefunded ? '+' : '-'}$amt $curr',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          color: isRefunded ? PayNoraColors.accentPurple : (isDark ? Colors.white : PayNoraColors.lightTextPrimary),
+                        ),
                       ),
                       const SizedBox(height: 3),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: isCompleted ? PayNoraColors.successBg : PayNoraColors.warningBg,
+                          color: isCompleted
+                              ? PayNoraColors.successBg
+                              : (isRefunded ? PayNoraColors.accentPurple.withOpacity(0.15) : PayNoraColors.warningBg),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          isCompleted ? 'DELIVERED' : 'CLEARING',
-                          style: TextStyle(color: isCompleted ? PayNoraColors.success : PayNoraColors.warning, fontSize: 9, fontWeight: FontWeight.bold),
+                          isCompleted ? 'DELIVERED' : (isRefunded ? 'REFUNDED' : 'CLEARING'),
+                          style: TextStyle(
+                            color: isCompleted
+                                ? PayNoraColors.success
+                                : (isRefunded ? PayNoraColors.accentPurple : PayNoraColors.warning),
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],

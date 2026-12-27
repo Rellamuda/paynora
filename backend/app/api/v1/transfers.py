@@ -56,6 +56,88 @@ def persist_transfers_db() -> None:
     save_section("transfers_list", TRANSFERS_LIST)
 
 
+def find_transfer_by_payout_ref(reference: Optional[str] = None, provider_transfer_id: Optional[Any] = None) -> Optional[Dict[str, Any]]:
+    """Locate a transfer record by its payout reference (`payout_trf_...`) or upstream gateway transfer ID/code."""
+    ref_str = str(reference or "").strip()
+    prov_str = str(provider_transfer_id or "").strip()
+    for tx in TRANSFERS_LIST:
+        disb = tx.get("disbursal") if isinstance(tx.get("disbursal"), dict) else {}
+        tx_ref = str(disb.get("reference") or tx.get("payout_reference") or "").strip()
+        tx_prov = str(disb.get("provider_transfer_id") or tx.get("provider_transfer_id") or "").strip()
+        if ref_str and (tx_ref == ref_str or f"payout_{tx.get('transfer_id')}" == ref_str or tx.get("transfer_id") == ref_str):
+            return tx
+        if prov_str and tx_prov and tx_prov == prov_str:
+            return tx
+    return None
+
+
+def refund_failed_transfer(tx: Dict[str, Any], reason: str = "Bank payout failed or reversed") -> Optional[Dict[str, Any]]:
+    """
+    Idempotently refund a debited transfer's full amount + fee back to the sender's wallet.
+    Returns the updated wallet if refunded, or None if already refunded / never debited.
+    """
+    if tx.get("refunded") is True or str(tx.get("state")) == TransferState.REFUNDED:
+        return None
+
+    was_debited = tx.get("debited")
+    if was_debited is False:
+        tx["state"] = TransferState.FAILED
+        tx["failure_reason"] = reason
+        persist_transfers_db()
+        return None
+
+    # For older records created before `debited` flag existed, check `total_debited` or `wallet_balance_after`
+    if was_debited is None and tx.get("wallet_balance_after") is None and not tx.get("total_debited"):
+        return None
+
+    user_id = str(tx.get("user_id") or "")
+    src_curr = str(tx.get("source_currency") or "NGN").upper()
+    if not user_id:
+        return None
+
+    total_str = tx.get("total_debited")
+    if total_str:
+        refund_dec = Decimal(str(total_str))
+    else:
+        amt_dec = Decimal(str(tx.get("source_amount") or "0"))
+        fee_dec = Decimal(str(tx.get("estimated_fee") or "0"))
+        refund_dec = amt_dec + fee_dec
+
+    if refund_dec <= Decimal("0"):
+        return None
+
+    wallet = WalletEngine.fund_wallet(user_id, src_curr, f"{refund_dec:.2f}")
+    tx["state"] = TransferState.REFUNDED
+    tx["refunded"] = True
+    tx["refund_amount"] = f"{refund_dec:.2f}"
+    tx["refund_reason"] = reason
+    tx["refunded_at"] = datetime.now(timezone.utc).isoformat()
+    if isinstance(tx.get("disbursal"), dict):
+        tx["disbursal"]["disbursal_status"] = "REFUNDED"
+    persist_transfers_db()
+
+    NotificationService.dispatch(
+        user_id=user_id,
+        title="Transfer Refunded to Wallet",
+        message=f"{src_curr} {refund_dec:.2f} has been refunded to your {src_curr} wallet ({reason}).",
+        notification_type="CREDIT_ALERT",
+        data={
+            "transfer_id": tx.get("transfer_id"),
+            "refund_amount": f"{refund_dec:.2f}",
+            "currency": src_curr,
+            "reason": reason,
+        },
+    )
+    event_publisher.publish_event("TransferRefunded", {
+        "transfer_id": tx.get("transfer_id"),
+        "user_id": user_id,
+        "refund_amount": f"{refund_dec:.2f}",
+        "currency": src_curr,
+        "reason": reason,
+    })
+    return wallet
+
+
 IDEMPOTENCY_CACHE = {}
 
 @router.get("/banks")
@@ -84,14 +166,45 @@ async def resolve_bank_account(payload: ResolveAccountRequest):
     return result
 
 @router.get("")
-def list_transfers(current_user: dict = Depends(get_current_user)):
+async def list_transfers(current_user: dict = Depends(get_current_user)):
     """
     Unified chronological transaction history for the authenticated user:
     combines Bank/Cross-Border Transfers, Bills & Utilities (Airtime, Data, Electricity),
-    and App-to-App (P2P) transfers.
+    and App-to-App (P2P) transfers. Also auto-reconciles any in-flight or OTP-held bank payouts.
     """
+    from app.providers.banking import BankingEngine
+
     user_id = current_user.get("user_id")
     unified: List[Dict[str, Any]] = []
+
+    # Auto-reconcile any stuck / OTP-held / pending bank payouts for this user before listing
+    dirty = False
+    for tx in TRANSFERS_LIST:
+        if tx.get("user_id") != user_id or tx.get("refunded") is True:
+            continue
+        disb = tx.get("disbursal") if isinstance(tx.get("disbursal"), dict) else None
+        disb_status = str((disb or {}).get("disbursal_status") or tx.get("disbursal_status") or "").upper()
+        tx_state = str(tx.get("state") or "").upper()
+        needs_check = (
+            disb_status in ("OTP", "PENDING", "FAILED", "REVERSED", "ABANDONED", "ERROR")
+            or tx_state in ("PAYOUT_PROCESSING", "PAYMENT_PENDING")
+            or (disb is None and tx.get("wallet_balance_after") is not None and tx.get("debited") is not False)
+        )
+        if needs_check:
+            try:
+                ver = await BankingEngine.verify_payout_status(tx)
+                outcome = ver.get("outcome")
+                if outcome == "FAILED_OR_UNSENT":
+                    refund_failed_transfer(tx, ver.get("reason") or "Bank payout did not complete")
+                elif outcome == "COMPLETED" and tx.get("state") != TransferState.COMPLETED:
+                    tx["state"] = TransferState.COMPLETED
+                    if isinstance(tx.get("disbursal"), dict):
+                        tx["disbursal"]["disbursal_status"] = "COMPLETED"
+                    dirty = True
+            except Exception:
+                pass
+    if dirty:
+        persist_transfers_db()
 
     # 1. Bank & Cross-Border Transfers
     for tx in TRANSFERS_LIST:
@@ -224,12 +337,12 @@ async def create_transfer(
         estimated_fee = fx_quote["fee"]
         total_debit = amount
 
-    # Check & debit sender's wallet when executing a real payout (account_details provided)
-    # or whenever the wallet holds sufficient balance
+    # Validate sender's wallet balance upfront WITHOUT mutating balance before payout succeeds
     wallets = WalletEngine.get_user_wallets(user_id)
     source_wallet = next((w for w in wallets if w["currency"] == src_curr), None)
-    debited = False
-    if payload.account_details:
+    has_payout_account = bool(payload.account_details and str(payload.account_details.get("account_number") or "").strip())
+
+    if has_payout_account:
         if not source_wallet:
             raise HTTPException(status_code=400, detail=f"You do not have an active {src_curr} wallet.")
         current_bal = Decimal(source_wallet["available_balance"])
@@ -238,11 +351,6 @@ async def create_transfer(
                 status_code=400,
                 detail=f"Insufficient {src_curr} wallet balance. Transfer + fee requires {src_curr} {total_debit:.2f} (available: {src_curr} {current_bal:.2f}).",
             )
-        source_wallet["available_balance"] = f"{(current_bal - total_debit):.2f}"
-        debited = True
-    elif source_wallet and Decimal(source_wallet["available_balance"]) >= total_debit:
-        source_wallet["available_balance"] = f"{(Decimal(source_wallet['available_balance']) - total_debit):.2f}"
-        debited = True
 
     transfer_id = f"trf_{uuid.uuid4().hex[:12]}"
     from app.providers.payment import PaymentGatewayRouter
@@ -251,27 +359,52 @@ async def create_transfer(
 
     transfer_state = TransferState.PROCESSING
     disbursal_info = None
+    debited = False
+    norm_acc = ""
+    norm_bank = ""
+    institution_name = ""
 
-    # If recipient bank/mobile-money account details are provided, disburse immediately
-    if payload.account_details and payload.account_details.get("account_number"):
-        from app.providers.banking import BankingEngine
-        acc_num = str(payload.account_details.get("account_number"))
-        bank_code = str(payload.account_details.get("bank_code") or payload.account_details.get("institution") or "044")
-        disbursal_info = await BankingEngine.disburse_payout(
-            transfer_id=transfer_id,
-            account_bank=bank_code,
-            account_number=acc_num,
-            amount=destination_amount,
-            currency=payout_currency,
-            recipient_name=payload.recipient_name,
-            narration=payload.narration
+    # Execute bank/mobile-money disbursement FIRST; debit wallet ONLY after provider accepts payout
+    if has_payout_account and payload.account_details:
+        from app.providers.banking import BankingEngine, normalize_ng_bank_and_account
+        raw_acc = str(payload.account_details.get("account_number") or "").strip()
+        raw_bank = str(payload.account_details.get("bank_code") or payload.account_details.get("institution") or "044").strip()
+        institution_name = str(payload.account_details.get("institution") or raw_bank)
+        norm_bank, norm_acc = normalize_ng_bank_and_account(raw_bank, raw_acc, payout_currency)
+        if not norm_bank:
+            norm_bank = raw_bank
+
+        try:
+            disbursal_info = await BankingEngine.disburse_payout(
+                transfer_id=transfer_id,
+                account_bank=norm_bank,
+                account_number=norm_acc,
+                amount=destination_amount,
+                currency=payout_currency,
+                recipient_name=payload.recipient_name,
+                narration=payload.narration,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Bank payout service error ({exc}). Your wallet has not been debited.",
+            )
+
+        if not disbursal_info or disbursal_info.get("status") != "SUCCESS":
+            err_msg = (disbursal_info or {}).get("message") or "Bank payout failed. Your wallet has not been debited."
+            raise HTTPException(status_code=400, detail=err_msg)
+
+        # Provider accepted the payout -> now atomically debit the sender's wallet
+        latest_bal = Decimal(source_wallet["available_balance"])
+        source_wallet["available_balance"] = f"{(latest_bal - total_debit):.2f}"
+        debited = True
+
+        disb_status = str(disbursal_info.get("disbursal_status") or "COMPLETED").upper()
+        transfer_state = (
+            TransferState.COMPLETED
+            if disb_status in ("COMPLETED", "SUCCESS", "SUCCESSFUL")
+            else TransferState.PAYOUT_PROCESSING
         )
-        if disbursal_info.get("status") == "ERROR":
-            # Roll back full wallet debit (amount + fee) on gateway failure
-            if debited and source_wallet:
-                source_wallet["available_balance"] = f"{(Decimal(source_wallet['available_balance']) + total_debit):.2f}"
-            raise HTTPException(status_code=400, detail=disbursal_info.get("message", "Bank payout failed."))
-        transfer_state = TransferState.COMPLETED
 
     response_data = {
         "transfer_id": transfer_id,
@@ -279,10 +412,14 @@ async def create_transfer(
         "idempotency_key": idempotency_key,
         "source_currency": src_curr,
         "source_amount": f"{amount:.2f}",
-        "total_debited": f"{total_debit:.2f}",
+        "total_debited": f"{total_debit:.2f}" if debited else "0.00",
+        "debited": debited,
         "destination_currency": payout_currency,
         "destination_amount": destination_amount,
         "recipient_name": payload.recipient_name,
+        "recipient_account": norm_acc or None,
+        "bank_code": norm_bank or None,
+        "bank_name": institution_name or None,
         "source_country": payload.source_country.upper(),
         "destination_country": payload.destination_country.upper(),
         "recipient_currency_mode": payload.recipient_currency_mode,
@@ -304,23 +441,24 @@ async def create_transfer(
     event_publisher.publish_event("TransferCreated", response_data)
 
     # Auto-save recipient to Saved Recipients (Beneficiaries)
-    try:
-        from app.beneficiaries.store import BeneficiaryStore
-        rail_type = "MOMO" if (payload.payout_method or "").upper() in ("MOMO", "MOBILE_MONEY") else "BANK"
-        BeneficiaryStore.upsert_from_transfer(
-            user_id=user_id,
-            name=payload.recipient_name,
-            country_iso=payload.destination_country,
-            currency=payout_currency,
-            account_details={
-                "account_number": payload.account_number or "",
-                "bank_code": payload.bank_code or "",
-                "institution": payload.bank_name or payload.bank_code or "Bank",
-                "type": rail_type,
-            },
-        )
-    except Exception:
-        pass
+    if norm_acc:
+        try:
+            from app.beneficiaries.store import BeneficiaryStore
+            rail_type = "MOMO" if (payload.payout_method or "").upper() in ("MOMO", "MOBILE_MONEY") else "BANK"
+            BeneficiaryStore.upsert_from_transfer(
+                user_id=user_id,
+                name=payload.recipient_name,
+                country_iso=payload.destination_country,
+                currency=payout_currency,
+                account_details={
+                    "account_number": norm_acc,
+                    "bank_code": norm_bank,
+                    "institution": institution_name or norm_bank or "Bank",
+                    "type": rail_type,
+                },
+            )
+        except Exception:
+            pass
 
     # Dispatch notification alert
     NotificationService.dispatch(
@@ -402,4 +540,113 @@ async def disburse_transfer(transfer_id: str, payload: DisbursePayoutRequest):
                 data={"transfer_id": transfer_id, "reference": disbursal.get("reference")}
             )
             return {"status": "SUCCESS", "transfer": tx, "disbursal": disbursal}
+    raise HTTPException(status_code=404, detail="Transfer not found")
+
+
+@router.post("/reconcile")
+async def reconcile_my_transfers(current_user: dict = Depends(get_current_user)):
+    """
+    Verify all bank transfers for the authenticated user against Paystack / Flutterwave / Polaris
+    and automatically refund any transfer whose payout was stuck (e.g. OTP hold), failed, reversed,
+    or never sent to the recipient bank.
+    """
+    from app.providers.banking import BankingEngine
+
+    user_id = current_user.get("user_id")
+    refunded_items: List[Dict[str, Any]] = []
+    completed_items: List[str] = []
+    pending_items: List[str] = []
+
+    for tx in TRANSFERS_LIST:
+        if tx.get("user_id") != user_id or tx.get("refunded") is True:
+            continue
+        ver = await BankingEngine.verify_payout_status(tx)
+        outcome = ver.get("outcome")
+        if outcome == "FAILED_OR_UNSENT":
+            wallet = refund_failed_transfer(tx, ver.get("reason") or "Bank payout did not complete")
+            if wallet:
+                refunded_items.append({
+                    "transfer_id": tx.get("transfer_id"),
+                    "refund_amount": tx.get("refund_amount"),
+                    "currency": tx.get("source_currency"),
+                    "reason": tx.get("refund_reason"),
+                })
+        elif outcome == "COMPLETED":
+            if tx.get("state") != TransferState.COMPLETED:
+                tx["state"] = TransferState.COMPLETED
+                if isinstance(tx.get("disbursal"), dict):
+                    tx["disbursal"]["disbursal_status"] = "COMPLETED"
+                persist_transfers_db()
+            completed_items.append(str(tx.get("transfer_id")))
+        else:
+            pending_items.append(str(tx.get("transfer_id")))
+
+    return {
+        "status": "SUCCESS",
+        "refunded_count": len(refunded_items),
+        "refunded": refunded_items,
+        "completed_count": len(completed_items),
+        "pending_count": len(pending_items),
+        "wallets": WalletEngine.get_user_wallets(user_id),
+    }
+
+
+@router.post("/{transfer_id}/reconcile")
+async def reconcile_single_transfer(transfer_id: str, current_user: dict = Depends(get_current_user)):
+    """
+    Verify a specific transfer live with the upstream payout gateway and refund the user's wallet
+    immediately if the payout failed, reversed, timed out in OTP hold, or never left the gateway.
+    """
+    from app.providers.banking import BankingEngine
+
+    user_id = current_user.get("user_id")
+    roles = current_user.get("roles") or []
+    is_admin = "ADMIN" in roles or "SUPER_ADMIN" in roles
+
+    for tx in TRANSFERS_LIST:
+        if tx.get("transfer_id") == transfer_id:
+            if tx.get("user_id") != user_id and not is_admin:
+                raise HTTPException(status_code=403, detail="Not authorized to reconcile this transfer.")
+
+            if tx.get("refunded") is True or tx.get("state") == TransferState.REFUNDED:
+                return {
+                    "status": "REFUNDED",
+                    "refunded": True,
+                    "message": "This transfer has already been refunded to your wallet.",
+                    "transfer": tx,
+                    "wallets": WalletEngine.get_user_wallets(str(tx.get("user_id"))),
+                }
+
+            ver = await BankingEngine.verify_payout_status(tx)
+            outcome = ver.get("outcome")
+            if outcome == "FAILED_OR_UNSENT":
+                wallet = refund_failed_transfer(tx, ver.get("reason") or "Bank payout did not complete")
+                return {
+                    "status": "REFUNDED",
+                    "refunded": bool(wallet),
+                    "message": f"Transfer was not delivered ({ver.get('gateway_status')}). Full amount + fee refunded to wallet.",
+                    "transfer": tx,
+                    "verification": ver,
+                    "wallets": WalletEngine.get_user_wallets(str(tx.get("user_id"))),
+                }
+            if outcome == "COMPLETED":
+                tx["state"] = TransferState.COMPLETED
+                if isinstance(tx.get("disbursal"), dict):
+                    tx["disbursal"]["disbursal_status"] = "COMPLETED"
+                persist_transfers_db()
+                return {
+                    "status": "COMPLETED",
+                    "refunded": False,
+                    "message": "Gateway confirmed payout was delivered to recipient bank.",
+                    "transfer": tx,
+                    "verification": ver,
+                }
+            return {
+                "status": "PENDING",
+                "refunded": False,
+                "message": "Transfer is currently queued with the banking network.",
+                "transfer": tx,
+                "verification": ver,
+            }
+
     raise HTTPException(status_code=404, detail="Transfer not found")
