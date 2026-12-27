@@ -80,7 +80,7 @@ class PayNoraThemes {
         elevation: 0,
         centerTitle: false,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: PayNoraColors.lightCard,
         elevation: 0,
         shape: RoundedRectangleBorder(
@@ -118,7 +118,7 @@ class PayNoraThemes {
         elevation: 0,
         centerTitle: false,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: PayNoraColors.darkCard,
         elevation: 0,
         shape: RoundedRectangleBorder(
